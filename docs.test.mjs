@@ -368,3 +368,8 @@ test('every request carries the installed version, so the server can say when a 
     assert.equal(takeNotice(), 'brello 9.9.9 is out', 'the notice reaches the caller')
   } finally { globalThis.fetch = real }
 })
+
+test('changelog: every item of every release is a real sentence', async () => {
+  const { CHANGELOG } = await import('./lib/changelog.mjs')
+  for (const r of CHANGELOG) for (let i = 0; i < r.items.length; i++) assert.ok(typeof r.items[i] === 'string' && r.items[i].length > 10, `${r.version} item ${i}`)
+})
