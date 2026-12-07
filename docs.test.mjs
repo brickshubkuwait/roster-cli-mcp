@@ -248,3 +248,110 @@ test('version notice: real terminals only, never with --json, never in the MCP s
   assert.doesNotMatch(readFileSync(new URL('./mcp.mjs', import.meta.url), 'utf8'), /update-check/)
   assert.doesNotMatch(readFileSync(new URL('./lib/client.mjs', import.meta.url), 'utf8'), /update-check/)
 })
+
+// ── 1.18.0: who is out, who is in, holidays ──
+const TIME_OFF = {
+  ok: true, scope: 'Sara Ahmed', today: '2026-12-07', window: { from: '2026-12-07', to: '2027-06-05', label: 'today and the next 6 months' },
+  found: true, people: ['Sara Ahmed'], count: 1, away_now: 1,
+  data: [{ person: 'Sara Ahmed', department: 'Video Edit', status: 'away now', from: '2026-12-06', to: '2026-12-10', days_off: 5, back_on: '2026-12-12', back_day: 'Sat 12 Dec 2026', back_in: 'in 5 days' }],
+  part_day: [{ person: 'Omar Khan', department: 'Video Edit', date: '2026-12-07', day: 'Mon 7 Dec 2026' }],
+  working_remotely: [], holidays: [{ date: '2026-12-31', day: 'Thu 31 Dec 2026', name: "New Year's Eve" }],
+  note: 'Sara Ahmed is away now and back at work on Sat 12 Dec 2026.',
+}
+const AVAILABILITY = {
+  ok: true, scope: 'your team: Video Edit (3 people)', today: '2026-12-07', window: { from: '2026-12-08', to: '2026-12-08', label: 'tomorrow' }, count: 1,
+  data: [{ date: '2026-12-08', day: 'Tue 8 Dec 2026', working_day: true, people: 3, available_count: 1, available: ['Omar Khan'],
+    away: [{ person: 'Sara Ahmed', back_on: '2026-12-12', back_day: 'Sat 12 Dec 2026' }], on_shoot: [{ person: 'Lina Saleh', client: 'Acme', time: '10:00' }],
+    part_day: [], working_remotely: [], day_off: [] }],
+  note: 'n',
+}
+test('brello out, back, available and holidays send the right question', async () => {
+  await withGateway((j) => [200, j.query === 'availability' ? AVAILABILITY : j.query === 'holidays' ? { ok: true, count: 0, data: [] } : TIME_OFF], async (url, seen) => {
+    const runs = [
+      [['back', 'Sara', 'Ahmed'], 'time_off', { person: 'Sara Ahmed' }],
+      [['out'], 'time_off', {}],
+      [['out', 'sara', '--next-week'], 'time_off', { period: 'next_week', person: 'sara' }],
+      [['out', '--week', '--department', 'Video Edit'], 'time_off', { period: 'this_week', department: 'Video Edit' }],
+      [['out', '--from', '2026-12-01', '--to=2026-12-31', '--company'], 'time_off', { from: '2026-12-01', to: '2026-12-31', scope: 'company' }],
+      [['leaves', '--today'], 'time_off', { period: 'today' }],
+      [['available'], 'availability', {}],
+      [['available', '2026-12-14', '--company'], 'availability', { scope: 'company', date: '2026-12-14' }],
+      [['available', '--tomorrow', '--dept', 'Design'], 'availability', { period: 'tomorrow', department: 'Design' }],
+      [['holidays', '--next-month'], 'holidays', { period: 'next_month' }],
+    ]
+    for (const [args, query, params] of runs) {
+      const before = seen.length
+      const r = await run(url, ...args, '--json')
+      assert.equal(r.code, 0, args.join(' ') + ': ' + r.stderr)
+      assert.equal(seen.length, before + 1, args.join(' '))
+      assert.equal(seen[before].query, query, args.join(' '))
+      assert.deepEqual(seen[before].params, params, args.join(' '))
+      assert.doesNotMatch(r.stdout, ANSI)
+    }
+    const calls = seen.length
+    for (const bad of [['back'], ['out', '--week', '--next-week'], ['out', '--from', '2026-12-01'], ['out', '--week', '--from', '2026-12-01', '--to', '2026-12-02'], ['available', 'thursday'], ['available', '2026-12-14', '--week']]) {
+      const r = await run(url, ...bad)
+      assert.equal(r.code, 1, bad.join(' '))
+      assert.match(r.stderr, /e\.g\./, bad.join(' '))
+    }
+    assert.equal(seen.length, calls, 'a bad command never reaches the server')
+  })
+})
+
+test('brello back shows the return day, and available reads day by day', async () => {
+  await withGateway((j) => [200, j.query === 'availability' ? AVAILABILITY : TIME_OFF], async (url) => {
+    const back = await run(url, 'back', 'Sara')
+    assert.equal(back.code, 0, back.stderr)
+    for (const want of [/BACK/, /Sat 12 Dec 2026/, /in 5 days/, /away now/, /part of the day:\s+Omar Khan \(Mon 7 Dec\)/, /New Year's Eve \(Thu 31 Dec\)/, /Sara Ahmed is away now and back at work on Sat 12 Dec 2026\./]) assert.match(back.stdout, want)
+    assert.doesNotMatch(back.stdout, /BACK ON|BACK DAY|\[object Object\]/)
+    const av = await run(url, 'available', '--tomorrow')
+    assert.equal(av.code, 0, av.stderr)
+    for (const want of [/Tue 8 Dec 2026/, /1 of 3 available/, /available\s+Omar Khan/, /away\s+Sara Ahmed \(back Sat 12 Dec 2026\)/, /on a shoot\s+Lina Saleh \(Acme 10:00\)/]) assert.match(av.stdout, want)
+  })
+  await withGateway(() => [200, { ok: true, scope: 'nobody named "Zed"', today: '2026-12-07', window: { from: '2026-12-07', to: '2027-06-05', label: 'x' }, found: false, count: 0, data: [], note: 'Nobody named "Zed" is covered by this key, so this is not an answer about whether they are away.' }], async (url) => {
+    const r = await run(url, 'back', 'Zed')
+    assert.equal(r.code, 0, r.stderr)
+    assert.match(r.stdout, /not found/)
+    assert.match(r.stdout, /not an answer about whether they are away/)
+    assert.doesNotMatch(r.stdout, /nobody is away|no time off ahead/, 'not found must not read as not away')
+  })
+})
+
+test('MCP: the time off tools exist, say when to use them, and forward their filters', async () => {
+  await withGateway(() => [200, { ok: true, count: 0, data: [] }], async (url, seen) => {
+    const client = new Client({ name: 'time-off-test', version: '1.0.0' })
+    const transport = new StdioClientTransport({ command: process.execPath, args: [new URL('./mcp.mjs', import.meta.url).pathname], env: { ...process.env, ROSTER_URL: url, BRELLO_TOKEN: 'brl_test_key' } })
+    try {
+      await client.connect(transport)
+      const tools = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t]))
+      for (const k of ['person', 'period', 'from', 'to', 'department', 'scope']) assert.ok(tools.roster_time_off.inputSchema.properties[k], `roster_time_off.${k}`)
+      for (const k of ['date', 'period', 'from', 'to', 'department', 'scope']) assert.ok(tools.roster_availability.inputSchema.properties[k], `roster_availability.${k}`)
+      assert.ok(tools.roster_holidays)
+      assert.deepEqual(tools.roster_time_off.inputSchema.required ?? [], [])
+      assert.match(tools.roster_time_off.description, /when is Sara back/)
+      assert.match(tools.roster_time_off.description, /who is off this week or next week/)
+      assert.match(tools.roster_time_off.description, /back_on/)
+      assert.match(tools.roster_availability.description, /who is available on Thursday/)
+      assert.match(tools.roster_team.description, /roster_time_off/)
+      for (const t of ['roster_time_off', 'roster_availability', 'roster_holidays']) assert.doesNotMatch(tools[t].description, /[–—]|read-only|scoped|audited|privacy fence/i, t)
+      await client.callTool({ name: 'roster_time_off', arguments: { person: 'Sara' } })
+      await client.callTool({ name: 'roster_time_off', arguments: { period: 'next_week', scope: 'company' } })
+      await client.callTool({ name: 'roster_availability', arguments: { date: '2026-12-14', department: 'Design' } })
+      await client.callTool({ name: 'roster_holidays', arguments: {} })
+      assert.deepEqual(seen.map((s) => [s.query, s.params]), [
+        ['time_off', { person: 'Sara' }],
+        ['time_off', { period: 'next_week', scope: 'company' }],
+        ['availability', { date: '2026-12-14', department: 'Design' }],
+        ['holidays', {}],
+      ])
+    } finally { await client.close() }
+  })
+})
+
+test('help lists the new commands and their panels explain the return day', () => {
+  const help = cli('help')
+  for (const want of [/Who is in/, /out \[name\]/, /back <name>/, /available \[YYYY-MM-DD\]/, /holidays/]) assert.match(help, want)
+  assert.match(cli('help', 'out'), /first working day after the time off/)
+  assert.match(cli('help', 'available'), /expected at work and not on a shoot/)
+  assert.equal(CHANGELOG[0].version, '1.18.0')
+})

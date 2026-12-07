@@ -7,7 +7,10 @@ What each command returns.
 | Command | Returns |
 |---|---|
 | `stats` | Team size, and counts of open / done / overdue cards, plus how many people are tracking time right now. |
-| `team` | Your team members — name, role, and whether they're tracking. |
+| `team` | Your team members — name, role, and whether they're tracking. `away` reads `back 2026-12-13` for anyone on time off today. |
+| `out` · `back "<name>"` | Who is away and the day they are back at work. See [Time off](#time-off). |
+| `available [date]` | Who is in on a day. See [Time off](#time-off). |
+| `holidays` | Public holidays: date, day, name, how far away, and whether a working day is lost. |
 | `overdue` | Cards past their due date and not done — card, client, assignee, due date. |
 | `workload` | Open + overdue card counts per person, so you can see who's buried. |
 | `active` | Who is tracking time right now, and on which card (live Hubstaff). |
@@ -52,6 +55,35 @@ Add `--json` to any command for machine output: the raw JSON response on stdout,
 | `created_at` · `updated_at` | When the shoot was booked and last changed |
 | `removed_at` · `removed_reason` | When it was removed and the reason given (reasons are recorded from 10 Oct 2026) |
 | `readiness` · `checklist` | What is still missing before the day, and each item's status: plan, budget, models, props, call time (null for non-shoot activities) |
+
+## Time off
+
+```bash
+brello back Sara                    # one person, anywhere in the company
+brello out                          # your team, today and the next 30 days
+brello out --next-week --company    # everyone away next week
+brello out --from 2026-12-20 --to 2027-01-05 --department "Video Edit"
+brello available 2026-12-14         # who is in that day
+brello available --next-week        # one row per day, up to 31 days
+brello holidays
+```
+
+Claude uses `roster_time_off`, `roster_availability` and `roster_holidays`.
+
+| Field | Meaning |
+|---|---|
+| `person` · `department` | Who |
+| `status` | `away now`, `upcoming` or `back` |
+| `from` · `to` | First and last day away |
+| `days_off` | Working days inside the time off |
+| `back_on` · `back_day` · `back_in` | The first working day after it, as a date, as `Sun 13 Dec 2026`, and as `in 6 days` |
+
+- **Quote `back_on`. Never add a day to `to`.** The return day skips Friday, that person's own Saturday when they do not work it, and public holidays.
+- Windows: `--today`, `--tomorrow`, `--week`, `--next-week`, `--month`, `--next-month`, or `--from` and `--to`. Weeks run Saturday to Friday.
+- Without a name it covers your team. `--department "<name>"` picks one department and `--company` covers everyone.
+- A name is looked up across the company. `found: false` means the name matched nobody the key covers. It is not an answer about whether they are away.
+- `part_day` lists late starts and early finishes, `working_remotely` lists people working from home. Neither counts as away.
+- `available` returns one row per day: `working_day`, `holiday`, `available`, `away` (each with `back_on`), `on_shoot`, `part_day`, `working_remotely`, `day_off`. Available means expected at work and not on a shoot.
 
 ## Meetings
 

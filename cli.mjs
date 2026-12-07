@@ -75,7 +75,8 @@ const MAXW = 46
 function paint(col, val) {
   const s = String(val ?? '')
   if (!s) return c.dim('·')
-  if (col === 'status') return s === 'live' ? c.green(s) : s === 'done' ? c.cyan(s) : s === 'archived' ? c.grey(s) : s
+  if (col === 'status') return s === 'live' ? c.green(s) : s === 'done' ? c.cyan(s) : s === 'archived' ? c.grey(s) : s === 'away now' ? c.amber(s) : s === 'upcoming' ? c.cyan(s) : s === 'back' ? c.grey(s) : s
+  if (col === 'back') return c.green(s)
   if (col === 'open_threads' || col === 'overdue') return (+s > 0) ? c.amber(s) : c.dim(s)
   if (col === 'done') return s === 'true' ? c.green('✓') : s === 'false' ? c.dim('·') : s
   if (col === 'missing') return s === 'ready' ? c.green('✓ ready') : c.amber(s)
@@ -137,6 +138,11 @@ if (cmd === 'changelog' || cmd === 'whatsnew') {
 const COMMANDS = {
   stats:       { q: 'stats' },
   team:        { q: 'team' },
+  out:         { q: 'time_off', arg: '[name] [--today|--week|--next-week|--month] [--from YYYY-MM-DD --to YYYY-MM-DD]' },
+  back:        { q: 'time_off', arg: '<name>' },
+  leaves:      { q: 'time_off', arg: '[name] [flags]' },
+  available:   { q: 'availability', arg: '[YYYY-MM-DD] [--tomorrow|--week|--next-week] [--from YYYY-MM-DD --to YYYY-MM-DD]' },
+  holidays:    { q: 'holidays', arg: '[--from YYYY-MM-DD --to YYYY-MM-DD]' },
   overdue:     { q: 'overdue' },
   workload:    { q: 'workload' },
   active:      { q: 'active' },
@@ -539,7 +545,12 @@ const DETAIL = {
   auth:        { sum: 'Sign in. Press Enter, sign in with your Bricks Google account and request access. An admin approves, your terminal is connected.', extra: `Need a key? Run brello auth and sign in with your Bricks Google account. The browser opens ${CONNECT_URL}; once an admin approves, this terminal saves the key to ~/.roster by itself. Approved once: after that your terminal reconnects on its own. Closed the terminal? Run brello auth again within 24 hours of the approval. Have a key from an admin? Type it at the same prompt.` },
   login:       { sum: 'Sign in from a pipe with a key from an admin, with no prompt.', extra: 'Reads the key from stdin, checks it, then saves it.  e.g.  pbpaste | brello login   Passing the key as an argument is not supported, so it never lands in your shell history. Everyone else runs brello auth.' },
   stats:       { sum: 'A live dashboard for your whole team in one glance.', extra: 'No argument. Shows team size, open / done / overdue counts, what is due this week, cards with no due date, and how many people are tracking time right now.' + DEPT_HELP },
-  team:        { sum: 'Your team members — names, departments and roles.', extra: 'No argument. A ● now marker means that person has a live Hubstaff timer.' },
+  team:        { sum: 'Your team members — names, departments and roles.', extra: 'No argument. A ● now marker means that person has a live Hubstaff timer. AWAY shows the day someone on time off is back.' },
+  out:         { sum: 'Who is away, and the day each person is back at work.', extra: 'With no argument: your team, from today for 30 days. Add a name for one person, anywhere in the company:  brello out Sara. Windows: --today, --tomorrow, --week, --next-week, --month, --next-month, or --from YYYY-MM-DD --to YYYY-MM-DD (weeks run Saturday to Friday). --department "<name>" picks a department, --company covers everyone. BACK is the first working day after the time off: Friday, that person\u2019s own Saturday and public holidays are skipped. People in for part of the day or working remotely are listed under the table.  e.g.  brello out --next-week --company' },
+  back:        { sum: 'When one person is back at work.', extra: 'Argument: a name, full or partial. The same answer as brello out <name>.  e.g.  brello back Sara' },
+  leaves:      { sum: 'The old name for brello out.', extra: 'Works the same way.  e.g.  brello out --week' },
+  available:   { sum: 'Who is in on a day: available, away, on a shoot.', extra: 'With no argument: your team, today. Add a date (brello available 2026-12-14) or a window: --tomorrow, --week, --next-week, or --from YYYY-MM-DD --to YYYY-MM-DD (up to 31 days). --department "<name>" picks a department, --company covers everyone. AVAILABLE means expected at work and not on a shoot that day.  e.g.  brello available --tomorrow --department "Photography"' },
+  holidays:    { sum: 'Public holidays on the company calendar.', extra: 'With no flags: the next 12 months. --from YYYY-MM-DD --to YYYY-MM-DD sets a range. Dates marked tentative follow the moon sighting and can move by a day.' },
   overdue:     { sum: 'Cards that are past their due date and not yet done.', extra: 'No argument. Sorted oldest-first; the LATE column shows how many days each one has slipped.' + DEPT_HELP },
   workload:    { sum: 'How loaded each person is — open, overdue and done counts.', extra: 'No argument. Sorted by who has the most open cards; NEXT DUE is their soonest upcoming deadline.' + DEPT_HELP },
   active:      { sum: 'Who is tracking time right this second (live Hubstaff timers).', extra: 'No argument. FOR is how long the timer has been running; SINCE is when it started.' },
@@ -608,6 +619,10 @@ const LEGENDS = {
   user:        'STATUS = live / done / archived · STARTED→ENDED→DONE = work timeline',
   stages:      'CARDS = open cards here · OVERDUE = how many are late',
   departments: 'PEOPLE = headcount · ACTIVE NOW = tracking time',
+  out:         'TO = last day away · DAYS = working days off · BACK = first working day back · IN = how soon',
+  back:        'TO = last day away · DAYS = working days off · BACK = first working day back · IN = how soon',
+  leaves:      'TO = last day away · DAYS = working days off · BACK = first working day back · IN = how soon',
+  holidays:    'IN = how soon · WORKDAY = no when it lands on the weekend',
   shoots:      'TIME = start time · CREW = who’s on it · ACCOUNT = account owner · MONTH = contract month · MODELS = models needed (✓ = arranged) · READINESS = what is still missing',
   meetings:    'START = Kuwait time · OWNER = organiser · MINUTES = none / draft / submitted',
   meeting:     'DUE = when the action item is due · OWNER = who holds it · CARD = the Brello card it became',
@@ -640,6 +655,10 @@ const EMPTY_HINTS = {
   client:   'no cards for that client in your scope',
   studio:   'nothing in the Studio review feed',
   shoots:   'no shoots scheduled in that range',
+  out:      'nobody is away in that window',
+  back:     'no time off ahead',
+  leaves:   'nobody is away in that window',
+  holidays: 'no public holidays in that range',
   meetings: 'no meetings in that range',
   meeting:  'no action items were written for this meeting',
   clients:  'no clients matched that name',
@@ -668,6 +687,9 @@ function helpFor(name) {
 }
 
 
+// Short forms for the command list; brello help <command> has the full flags.
+const HELP_ARG = { out: '[name] [flags]', available: '[YYYY-MM-DD] [flags]', holidays: '' }
+const HELP_DESC = { back: 'When one person is back at work' }
 function help() {
   const tty = process.stdout.isTTY
   const B = tty ? '\x1b[1m' : '', D = tty ? '\x1b[2m' : '', C = tty ? '\x1b[36m' : '', R = tty ? '\x1b[0m' : ''
@@ -682,6 +704,7 @@ function help() {
       ['changelog', '', "What's new — every release"],
     ] },
     { title: 'Your team',        cmds: ['stats', 'team', 'now', 'workload', 'overdue', 'active', 'departments'] },
+    { title: 'Who is in',        cmds: ['out', 'back', 'available', 'holidays'] },
     { title: 'Cards & people',   cmds: ['search', 'user', 'client', 'clients', 'scope', 'card', 'due', 'done', 'blocked', 'recent', 'activity', 'card-activity', 'comments', 'reactions'] },
     { title: 'Board & production', cmds: ['stages', 'cards', 'stage-stats', 'shoots', 'meetings', 'meeting', 'readiness', 'studio'] },
     { title: 'Act on cards', rows: [
@@ -713,7 +736,7 @@ function help() {
   ]
   const groups = SECTIONS.map(s => ({
     title: s.title,
-    items: s.rows || s.cmds.map(k => [k, COMMANDS[k]?.arg || '', QUERIES[COMMANDS[k]?.q]?.desc || '']),
+    items: s.rows || s.cmds.map(k => [k, HELP_ARG[k] ?? COMMANDS[k]?.arg ?? '', HELP_DESC[k] || QUERIES[COMMANDS[k]?.q]?.desc || '']),
   }))
   if (JSON_OUT) {
     emit({ ok: true, version: VERSION, docs: DOCS_URL, groups: groups.map(g => ({ title: g.title, commands: g.items.map(([command, arg, desc]) => ({ command, arg: arg || null, desc })) })) })
@@ -730,7 +753,7 @@ function help() {
   }
   console.log(`${D}  docs: ${DOCS_URL}${R}`)
   console.log(`${D}  keys: your team or the whole board, approved actions, 60/min + 5,000/day. Run brello help keys.${R}`)
-  console.log(`${D}  examples:  brello user Samer   ·   brello studio reel   ·   brello card 1c11685c${R}`)
+  console.log(`${D}  examples:  brello back Sara   ·   brello out --next-week   ·   brello user Samer   ·   brello card 1c11685c${R}`)
   console.log(`${D}  scripts:   add --json to any command for raw JSON (no banner, no colour)${R}`)
   console.log(`${D}  new here?  run  ${R}${C}brello auth${R}${D}  first, then  ${R}${C}brello stats${R}\n`)
 }
@@ -783,6 +806,11 @@ const VALUE_FLAGS = {
   'stage-stats': ['department', 'dept', 'client'],
   cards: ['client', 'offset', 'limit', 'created-after', 'created-before'],
   'card-activity': ['include', 'limit'],
+  out: ['from', 'to', 'department', 'dept'],
+  back: ['from', 'to'],
+  leaves: ['from', 'to', 'department', 'dept'],
+  available: ['from', 'to', 'department', 'dept'],
+  holidays: ['from', 'to'],
 }
 // Reads the gateway narrows by department — one department ("Video Edit") or a
 // whole family ("Video Post Production"). stage-stats has its own pair above.
@@ -878,6 +906,32 @@ if (def.q === 'cards') {
     params[k] = n
   }
 }
+// out / back / available / holidays: a name or a day, one named window, or a range.
+if (def.q === 'time_off' || def.q === 'availability' || def.q === 'holidays') {
+  const PERIOD_FLAGS = { '--today': 'today', '--tomorrow': 'tomorrow', '--week': 'this_week', '--this-week': 'this_week', '--next-week': 'next_week', '--month': 'this_month', '--this-month': 'this_month', '--next-month': 'next_month' }
+  const picked = Object.keys(PERIOD_FLAGS).filter(f => flags.has(f))
+  if (picked.length > 1) { console.error(`Pick one window, e.g.   brello ${cmd} --next-week`); process.exit(1) }
+  if (picked.length) params.period = PERIOD_FLAGS[picked[0]]
+  for (const k of ['from', 'to']) if (opts[k]) params[k] = opts[k].trim()
+  if ((params.from && !params.to) || (params.to && !params.from)) { console.error(`Give both dates, e.g.   brello ${cmd} --from 2026-12-01 --to 2026-12-31`); process.exit(1) }
+  if (params.period && params.from) { console.error(`Use a named window or --from and --to, not both, e.g.   brello ${cmd} --next-week`); process.exit(1) }
+  const d = opts.department ?? opts.dept
+  if (d !== undefined && def.q !== 'holidays') {
+    if (!String(d).trim()) { console.error(`--department takes a department or a family, e.g.   brello ${cmd} --department "Video Edit"`); process.exit(1) }
+    params.department = String(d).trim()
+  }
+  if (flags.has('--company') && def.q !== 'holidays') params.scope = 'company'
+  const word = args.join(' ').trim()
+  if (def.q === 'time_off') {
+    if (word) params.person = word
+    else if (cmd === 'back') { console.error('Add a name, e.g.   brello back Sara'); process.exit(1) }
+  }
+  if (def.q === 'availability' && word) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(word)) { console.error('Add the day as YYYY-MM-DD, e.g.   brello available 2026-12-14   ·   or  brello available --tomorrow'); process.exit(1) }
+    if (params.period || params.from) { console.error('Give one day or one window, not both, e.g.   brello available 2026-12-14'); process.exit(1) }
+    params.date = word
+  }
+}
 if (def.q === 'meeting') {
   params.id = (args[0] || '').trim()
   if (!params.id) { console.error('Add a meeting id (first 8 chars are fine), e.g.   brello meeting 844acd8c   ·   brello meetings lists them'); process.exit(1) }
@@ -950,6 +1004,15 @@ function humanRows(name, rows) {
       ...(removed ? { removed: s.removed_at ? String(s.removed_at).slice(0, 10) : '', why: s.removed_reason || '' } : {}),
     }))
   }
+  if (name === 'out' || name === 'back' || name === 'leaves') {
+    return rows.map(t => ({
+      person: t.person, department: t.department, status: t.status, from: t.from, to: t.to,
+      days: t.days_off, back: t.back_day, in: t.back_in, ...(t.type ? { type: t.type } : {}),
+    }))
+  }
+  if (name === 'holidays') {
+    return rows.map(h => ({ date: h.date, day: String(h.day || '').slice(0, 3), holiday: h.name, in: h.in, workday: h.working_day_lost ? 'yes' : 'no' }))
+  }
   if (name === 'meetings') {
     return rows.map(m => ({
       start: when16(m.start), client: m.client, title: m.title, owner: m.owner,
@@ -966,9 +1029,49 @@ function humanRows(name, rows) {
   return rows
 }
 
+// One block per day: who is in, who is away and back when, who is on a shoot.
+function renderAvailability(r) {
+  const list = (label, names, paintFn = (x) => x) => { if (names.length) console.log('    ' + c.dim(label.padEnd(11)) + paintFn(names.join(', '))) }
+  for (const d of r.data || []) {
+    const kind = d.holiday ? c.amber('holiday · ' + d.holiday) : d.working_day ? c.green(`${d.available_count} of ${d.people} available`) : c.grey('weekend')
+    console.log('  ' + c.bold(d.day) + c.dim('  ·  ') + kind)
+    list('available', d.available || [])
+    list('away', (d.away || []).map(a => `${a.person} (back ${a.back_day})`), c.amber)
+    list('on a shoot', (d.on_shoot || []).map(s => `${s.person} (${s.client}${s.time ? ' ' + s.time : ''})`), c.cyan)
+    list('part day', d.part_day || [])
+    list('remote', d.working_remotely || [])
+    list('day off', d.day_off || [], c.grey)
+    console.log('')
+  }
+}
+// Under the time off table: people in for part of the day, people working
+// remotely, and the public holidays inside the window.
+function renderTimeOffExtras(r) {
+  const days = (rows) => rows.map(x => `${x.person} (${String(x.day || x.date).replace(/ \d{4}$/, '')})`).join(', ')
+  if (r.part_day?.length) console.log('\n  ' + c.dim('part of the day:  ') + days(r.part_day))
+  if (r.working_remotely?.length) console.log('\n  ' + c.dim('working remotely:  ') + days(r.working_remotely))
+  if (r.holidays?.length) console.log('\n  ' + c.dim('public holidays:  ') + r.holidays.map(h => `${h.name} (${String(h.day).replace(/ \d{4}$/, '')})`).join(', '))
+}
+
 try {
   const r = await withSpinner(`querying · ${cmd}`, () => callRoster(def.q, params))
   if (JSON_OUT) { emit(r); process.exit(0) }
+  if (def.q === 'time_off' || def.q === 'availability' || def.q === 'holidays') {
+    const what = def.q === 'availability' ? `${r.count} day${r.count === 1 ? '' : 's'}` : def.q === 'holidays' ? `${r.count} holiday${r.count === 1 ? '' : 's'}` : r.found === false ? 'not found' : `${r.count} time off`
+    console.log(`\n${c.cyan('❯')} ${c.bold(cmd)}${c.dim(' · ' + what)}`)
+    console.log('  ' + c.dim([r.scope, r.window?.label].filter(Boolean).join('  ·  ')) + '\n')
+    if (def.q === 'availability') renderAvailability(r)
+    else if (r.found !== false) {
+      table(humanRows(cmd, r.data), cmd)
+      const leg = legendFor(cmd)
+      if (leg && r.data?.length) console.log('  ' + c.dim('legend:  ') + c.dim(leg))
+      if (def.q === 'time_off') renderTimeOffExtras(r)
+    }
+    if (r.note && (def.q !== 'availability')) console.log('\n  ' + c.dim('▸ ') + c.amber(r.note))
+    console.log(c.dim(`\n  ↳ brello help ${cmd}  ·  windows, departments and the whole company\n`))
+    printNotice('\n\n')
+    process.exit(0)
+  }
   if (r.person) {
     const p = r.person, t = r.totals || {}
     const sub = [p.role ? p.role.replace(/_/g, ' ') : '', p.department].filter(Boolean).join(' · ')

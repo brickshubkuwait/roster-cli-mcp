@@ -51,7 +51,11 @@ Claude can use the `roster_docs` tool for the same links and key guidance, witho
 | Command | What it shows |
 |---|---|
 | `brello stats` | Team dashboard — size, open / done / overdue, who's tracking |
-| `brello team` | Your team members |
+| `brello team` | Your team members; AWAY shows the return day for anyone off today |
+| `brello out` | Who is away and the day each person is back at work. `--today`, `--tomorrow`, `--week`, `--next-week`, `--month`, `--next-month`, or `--from` and `--to`; `--company` for everyone |
+| `brello back "<name>"` | When one person is back at work, anywhere in the company |
+| `brello available [date]` | Who is in on a day: available, away and back when, on a shoot. Up to 31 days with `--week`, `--next-week` or `--from` and `--to` |
+| `brello holidays` | Public holidays on the company calendar |
 | `brello overdue` | Cards past their due date and not done |
 | `brello workload` | Open + overdue cards per person |
 | `brello active` | Who's tracking time right now (live Hubstaff) |
@@ -144,7 +148,7 @@ Each call returns a sensible page: `search` up to 50 cards, `comments` / `reacti
 
 The global install also adds a `brello-mcp` command. Run `brello auth` first;
 Claude reuses that sign-in. Then ask in plain English
-(*"what's overdue for my team?"*, *"who's off next week?"*).
+(*"what's overdue for my team?"*, *"when is Sara back?"*, *"who's off next week?"*).
 
 **Claude Code**
 

@@ -45,7 +45,39 @@ const wrap = (query, mapParams = () => ({})) => async (args) => {
 }
 
 server.tool('roster_stats', 'Dashboard totals: open/done/overdue cards and who is tracking now. Default scope "team" = your team\'s cards (reports team_size) — pass scope "board" for whole-board totals (reports people_with_cards + unassigned_cards instead).' + DEPT_NOTE, { department: DEPT, scope: SCOPE }, wrap('stats', reads))
-server.tool('roster_team', 'Company-wide directory of ALL active team members (names, departments, roles) — NOT card-scoped, so its count is bigger than your team. Card tools default to your team; the response\'s your_team/your_team_size fields say who that is.', {}, wrap('team'))
+server.tool('roster_team', 'Company-wide directory of ALL active team members (names, departments, roles) — NOT card-scoped, so its count is bigger than your team. Card tools default to your team; the response\'s your_team/your_team_size fields say who that is. The away field reads "back 2026-12-13" for anyone on time off today; roster_time_off has the detail.', {}, wrap('team'))
+
+// ── time off, availability, holidays ─────────────────────────────────────────
+// The descriptions lead with the plain questions people ask, so a model picks
+// the right tool from "when is Sara back" without knowing any of the names.
+const PERIOD = z.enum(['today', 'tomorrow', 'this_week', 'next_week', 'this_month', 'next_month']).optional().describe('a named window in Kuwait time; weeks run Saturday to Friday')
+const WHOSE = z.enum(['team', 'company']).optional().describe("'team' (default) = your team; 'company' = everyone")
+const window_ = (a = {}) => ({
+  ...(a.person ? { person: a.person } : {}), ...(a.date ? { date: a.date } : {}), ...(a.period ? { period: a.period } : {}),
+  ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}),
+  ...(a.department ? { department: a.department } : {}), ...(a.scope ? { scope: a.scope } : {}),
+})
+server.tool('roster_time_off', 'Who is away and WHEN THEY ARE BACK AT WORK. Use it for "when is Sara back", "is Omar on vacation", "who is out today", "who is off this week or next week", "who on my team is away". Each row: person, department, status (away now, upcoming or back), from, to (the last day away), days_off (working days), back_on (the first working day back, YYYY-MM-DD), back_day ("Sun 13 Dec 2026") and back_in ("in 6 days"). back_on already skips Friday, that person\'s own Saturday and the public holidays, so quote it as the return date and never add a day to `to` yourself. Pass person for one person, or period or from + to for a window; with nothing it covers your team from today for 30 days. department narrows to one department and scope "company" covers everyone. It also returns part_day (in for part of the day), working_remotely and the public holidays inside the window. found: false means the name matched nobody this key covers, which is not the same as not being away.', {
+  person: z.string().optional().describe('one person by name, partial is fine ("sara"); looked up across the company'),
+  period: PERIOD,
+  from: z.string().optional().describe('start date YYYY-MM-DD (needs to)'),
+  to: z.string().optional().describe('end date YYYY-MM-DD, inclusive (needs from)'),
+  department: DEPT,
+  scope: WHOSE,
+}, wrap('time_off', window_))
+server.tool('roster_availability', 'Who is in on a day. Use it for "who is available on Thursday", "who is in tomorrow", "can we book a shoot on the 12th", "is the team full next week". One row per day: working_day, holiday, available (expected at work and not on a shoot), away (each with back_on, the day they return), on_shoot (person, client, time), part_day, working_remotely and day_off (people who do not work that Saturday). Pass date for one day, or period, or from + to for up to 31 days; with nothing it answers for today. department or scope "company" sets who is counted; default is your team.', {
+  date: z.string().optional().describe('one day, YYYY-MM-DD; default today'),
+  period: PERIOD,
+  from: z.string().optional().describe('start date YYYY-MM-DD (needs to)'),
+  to: z.string().optional().describe('end date YYYY-MM-DD, inclusive (needs from), up to 31 days'),
+  department: DEPT,
+  scope: WHOSE,
+}, wrap('availability', window_))
+server.tool('roster_holidays', 'Public holidays on the company calendar, plus the weekend. Use it for "when is the next holiday", "is the 25th a day off", "how many holidays in February". Each row: date, day, name, in ("in 24 days") and working_day_lost (false when it lands on the weekend). With nothing it covers the next 12 months; pass period or from + to for another window.', {
+  period: PERIOD,
+  from: z.string().optional().describe('start date YYYY-MM-DD (needs to)'),
+  to: z.string().optional().describe('end date YYYY-MM-DD, inclusive (needs from)'),
+}, wrap('holidays', window_))
 server.tool('roster_comments', 'Recent comments on your team’s cards. Default scope "team" — pass scope "board" for the whole board. People you cannot see are taken out BEFORE the limit is applied, so a page is never emptied by them.' + DEPT_NOTE, { department: DEPT, scope: SCOPE, limit: z.number().int().min(1).max(200).optional().describe('how many comments, default 40, max 200') }, wrap('comments', reads))
 server.tool('roster_overdue', 'Overdue cards (past due, not done). Default scope "team" = your team\'s cards only — pass scope "board" for every overdue card on the board.' + DEPT_NOTE, { department: DEPT, scope: SCOPE }, wrap('overdue', reads))
 server.tool('roster_workload', 'Open + overdue card counts per person. Default scope "team" = your team only — pass scope "board" for everyone on the board (includes an Unassigned row). Someone who has left Bricks reads as their name marked (former), never a raw Slack id.' + DEPT_NOTE, { department: DEPT, scope: SCOPE }, wrap('workload', reads))
