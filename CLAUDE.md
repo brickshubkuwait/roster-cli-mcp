@@ -21,6 +21,9 @@ repo. Backend changes happen THERE; this repo is the client.
    `--userconfig` a temp npmrc containing
    `//registry.npmjs.org/:_authToken=$(security find-generic-password -s npm-publish-token -w)`,
    delete the temp file after. Verify with `npm view brello version`.
+   Then bump `BRELLO_LATEST` in bricks-roster
+   (`supabase/functions/_shared/roster-keys-policy.ts`) and redeploy
+   `roster-query`: older installs are told to update in their next answer.
 5. **Commit + push** (origin main).
 
 ## Copy rules (public package + public page)

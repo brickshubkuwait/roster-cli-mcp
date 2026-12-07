@@ -355,3 +355,16 @@ test('help lists the new commands and their panels explain the return day', () =
   assert.match(cli('help', 'available'), /expected at work and not on a shoot/)
   assert.equal(CHANGELOG[0].version, '1.18.0')
 })
+
+test('every request carries the installed version, so the server can say when a newer brello is out', async () => {
+  const { callRoster, takeNotice } = await import('./lib/client.mjs')
+  const { VERSION } = await import('./lib/changelog.mjs')
+  const real = globalThis.fetch
+  let seen
+  globalThis.fetch = async (_url, init) => { seen = init.headers; return new Response(JSON.stringify({ data: [], notice: 'brello 9.9.9 is out' }), { status: 200 }) }
+  try {
+    await callRoster('holidays', {}, 'brl_test')
+    assert.equal(seen['x-brello-version'], VERSION)
+    assert.equal(takeNotice(), 'brello 9.9.9 is out', 'the notice reaches the caller')
+  } finally { globalThis.fetch = real }
+})
