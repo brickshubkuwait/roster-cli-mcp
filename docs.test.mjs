@@ -386,3 +386,11 @@ test('1.18.0 says who is out needs an admin key, everywhere a person reads about
   assert.match(CHANGELOG[0].title, /admin keys/)
   assert.match(CHANGELOG[0].items[0], /need admin access on your key/)
 })
+
+test('a normal key refused who is out is told to ask an admin, never to sign in again', async () => {
+  const { describeError } = await import('./lib/client.mjs')
+  const e = Object.assign(new Error('Time off is not available on this key. Ask an admin if you need it.'), { status: 403, serverMessage: 'Time off is not available on this key. Ask an admin if you need it.' })
+  const said = describeError(e)
+  assert.match(said, /Time off is not available on this key\. Ask an admin if you need it\./)
+  assert.doesNotMatch(said, /brello auth|revoked or expired|reconnect/)
+})

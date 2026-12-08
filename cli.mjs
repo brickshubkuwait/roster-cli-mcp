@@ -704,7 +704,7 @@ function help() {
       ['changelog', '', "What's new — every release"],
     ] },
     { title: 'Your team',        cmds: ['stats', 'team', 'now', 'workload', 'overdue', 'active', 'departments'] },
-    { title: 'Who is in (out, back and available need an admin key)', cmds: ['out', 'back', 'available', 'holidays'] },
+    { title: 'Who is in · admin keys (holidays: every key)', cmds: ['out', 'back', 'available', 'holidays'] },
     { title: 'Cards & people',   cmds: ['search', 'user', 'client', 'clients', 'scope', 'card', 'due', 'done', 'blocked', 'recent', 'activity', 'card-activity', 'comments', 'reactions'] },
     { title: 'Board & production', cmds: ['stages', 'cards', 'stage-stats', 'shoots', 'meetings', 'meeting', 'readiness', 'studio'] },
     { title: 'Act on cards', rows: [

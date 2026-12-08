@@ -118,13 +118,23 @@ else console.log('  · roster_shoots: new fields pending the gateway deploy')
 // 7b) time off, availability, holidays: the return day is a field, never something to work out
 for (const t of ['roster_time_off', 'roster_availability', 'roster_holidays']) ok(!!byName[t], `${t} is registered`)
 ok(/back_on/.test(byName.roster_time_off.description) && /when is \w+ back/i.test(byName.roster_time_off.description), 'roster_time_off description names the question and the back_on field')
-const off = await call('roster_time_off', { period: 'next_month' })
-ok(Array.isArray(off.data) && off.data.every(r => r.person && /^\d{4}-\d{2}-\d{2}$/.test(r.back_on) && r.back_on > r.to && !('reason' in r) && !('notes' in r)),
-  `roster_time_off: ${off.count} rows, every one carries back_on after its last day (scope "${off.scope}")`)
-const nobody = await call('roster_time_off', { person: 'zzqx-nobody-by-this-name' })
-ok(nobody.found === false && /not an answer/.test(nobody.note || ''), 'roster_time_off says an unknown name is not an answer about being away')
-const avail = await call('roster_availability')
-ok(avail.data?.length === 1 && 'available' in avail.data[0] && 'away' in avail.data[0] && 'working_day' in avail.data[0], `roster_availability today: ${avail.data?.[0]?.available_count} available`)
+// Who is out needs an admin key: on any other key the two tools are refused in plain words.
+const offRaw = (await client.callTool({ name: 'roster_time_off', arguments: { period: 'next_month' } })).content[0].text
+if (/not available on this key/i.test(offRaw)) {
+  ok(/Ask an admin/.test(offRaw) && !/brello auth/.test(offRaw), 'roster_time_off on a normal key: refused, told to ask an admin, not told to sign in again')
+  const availRaw = (await client.callTool({ name: 'roster_availability', arguments: {} })).content[0].text
+  ok(/not available on this key/i.test(availRaw), 'roster_availability on a normal key: refused the same way')
+  const dir = await call('roster_team')
+  ok(Array.isArray(dir.data) && dir.data.every(m => !('away' in m) || !m.away), 'roster_team on a normal key carries no return days')
+} else {
+  const off = await call('roster_time_off', { period: 'next_month' })
+  ok(Array.isArray(off.data) && off.data.every(r => r.person && /^\d{4}-\d{2}-\d{2}$/.test(r.back_on) && r.back_on > r.to && !('reason' in r) && !('notes' in r)),
+    `roster_time_off: ${off.count} rows, every one carries back_on after its last day (scope "${off.scope}")`)
+  const nobody = await call('roster_time_off', { person: 'zzqx-nobody-by-this-name' })
+  ok(nobody.found === false && /not an answer/.test(nobody.note || ''), 'roster_time_off says an unknown name is not an answer about being away')
+  const avail = await call('roster_availability')
+  ok(avail.data?.length === 1 && 'available' in avail.data[0] && 'away' in avail.data[0] && 'working_day' in avail.data[0], `roster_availability today: ${avail.data?.[0]?.available_count} available`)
+}
 const hol = await call('roster_holidays')
 ok(Array.isArray(hol.data) && hol.data.every(h => h.date && h.name && 'working_day_lost' in h), `roster_holidays: ${hol.count} ahead`)
 
