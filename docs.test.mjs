@@ -353,7 +353,7 @@ test('help lists the new commands and their panels explain the return day', () =
   for (const want of [/Who is in/, /out \[name\]/, /back <name>/, /available \[YYYY-MM-DD\]/, /holidays/]) assert.match(help, want)
   assert.match(cli('help', 'out'), /first working day after the time off/)
   assert.match(cli('help', 'available'), /expected at work and not on a shoot/)
-  assert.equal(CHANGELOG[0].version, '1.18.0')
+  assert.ok(CHANGELOG.some((r) => r.version === '1.18.0'))
 })
 
 test('every request carries the installed version, so the server can say when a newer brello is out', async () => {
@@ -383,8 +383,9 @@ test('1.18.0 says who is out needs an admin key, everywhere a person reads about
   assert.doesNotMatch(mcp, /server\.tool\('roster_holidays', 'ADMIN/, 'holidays stay open to every key')
   assert.match(read('./README.md'), /\| `brello out` \| Admin keys\./)
   assert.match(read('./QUERIES.md'), /`out`, `back` and `available` need admin access on your key\./)
-  assert.match(CHANGELOG[0].title, /admin keys/)
-  assert.match(CHANGELOG[0].items[0], /need admin access on your key/)
+  const rel = CHANGELOG.find((r) => r.version === '1.18.0')
+  assert.match(rel.title, /admin keys/)
+  assert.match(rel.items[0], /need admin access on your key/)
 })
 
 test('a normal key refused who is out is told to ask an admin, never to sign in again', async () => {
@@ -392,5 +393,93 @@ test('a normal key refused who is out is told to ask an admin, never to sign in 
   const e = Object.assign(new Error('Time off is not available on this key. Ask an admin if you need it.'), { status: 403, serverMessage: 'Time off is not available on this key. Ask an admin if you need it.' })
   const said = describeError(e)
   assert.match(said, /Time off is not available on this key\. Ask an admin if you need it\./)
+  assert.doesNotMatch(said, /brello auth|revoked or expired|reconnect/)
+})
+
+// ── 1.19.0: insights ──
+const INSIGHTS = {
+  ok: true, scope: 'your team: Video Edit (3 people)', by: 'person', window: { days: 30, from: '2026-11-08', to: '2026-12-08' }, count: 2,
+  totals: { open: 36, overdue: 6, oldest_overdue_days: 14, completed: 40, completed_late: 12, slips: 37, sent_back: 98, studio_waiting_on_client: 11, studio_not_opened_by_client: 7, studio_waiting_oldest_days: 21, studio_not_sent_yet: 7, studio_revision_requested: 3, studio_internal_changes_requested: 1 },
+  data: [
+    { person: 'Sara Ahmed', open: 26, overdue: 4, oldest_overdue_days: 14, completed: 17, completed_late: 7, slips: 18, sent_back: 57, studio_waiting_on_client: 4, studio_not_opened_by_client: 3, studio_waiting_oldest_days: 21, studio_not_sent_yet: 5, studio_revision_requested: 1, studio_internal_changes_requested: 1 },
+    { person: 'Omar Khan', open: 10, overdue: 2, oldest_overdue_days: 3, completed: 23, completed_late: 5, slips: 19, sent_back: 41, studio_waiting_on_client: 7, studio_not_opened_by_client: 4, studio_waiting_oldest_days: null, studio_not_sent_yet: 2, studio_revision_requested: 2, studio_internal_changes_requested: 0 },
+  ],
+  definitions: { open: 'live cards that are not done' },
+}
+test('brello insights sends the right question and refuses a bad one before it leaves', async () => {
+  await withGateway(() => [200, INSIGHTS], async (url, seen) => {
+    const runs = [
+      [['insights'], {}],
+      [['insights', 'client', '--board'], { scope: 'board', by: 'client' }],
+      [['insights', 'departments', '--days', '7'], { by: 'department', days: 7 }],
+      [['insights', '--by', 'person', '--days=90', '--limit', '100', '--department', 'Video Edit'], { by: 'person', days: 90, limit: 100, department: 'Video Edit' }],
+    ]
+    for (const [args, params] of runs) {
+      const before = seen.length
+      const r = await run(url, ...args, '--json')
+      assert.equal(r.code, 0, args.join(' ') + ': ' + r.stderr)
+      assert.equal(seen[before].query, 'insights', args.join(' '))
+      assert.deepEqual(seen[before].params, params, args.join(' '))
+    }
+    const calls = seen.length
+    for (const bad of [['insights', 'money'], ['insights', '--days', '0'], ['insights', '--days', '91'], ['insights', '--limit', '301'], ['overdue', '--days', '3']]) {
+      const r = await run(url, ...bad)
+      assert.equal(r.code, 1, bad.join(' '))
+      assert.match(r.stderr, /e\.g\./, bad.join(' '))
+    }
+    assert.equal(seen.length, calls, 'a bad command never reaches the server')
+  })
+})
+
+test('brello insights reads as one table with the totals on top', async () => {
+  await withGateway(() => [200, INSIGHTS], async (url) => {
+    const r = await run(url, 'insights')
+    assert.equal(r.code, 0, r.stderr)
+    for (const want of [/by person · last 30 days · your team: Video Edit/, /36 open · 6 overdue · 40 done \(12 late\) · 37 slips · 98 sent back · 11 with the client/, /PERSON/, /WITH CLIENT/, /UNOPENED/, /NOT SENT/, /Sara Ahmed[\s│]+26[\s│]+4[\s│]+14d[\s│]+17[\s│]+7[\s│]+18[\s│]+57[\s│]+4[\s│]+3[\s│]+21d[\s│]+5[\s│]+2[\s│]/, /Omar Khan[\s│]+10[\s│]+2[\s│]+3d/]) assert.match(r.stdout, want)
+    assert.doesNotMatch(r.stdout, /null|undefined|\[object Object\]|STUDIO_|COMPLETED_LATE/)
+  })
+})
+
+test('MCP: roster_insights exists, is marked for admin keys and forwards its filters', async () => {
+  await withGateway(() => [200, INSIGHTS], async (url, seen) => {
+    const client = new Client({ name: 'insights-test', version: '1.0.0' })
+    const transport = new StdioClientTransport({ command: process.execPath, args: [new URL('./mcp.mjs', import.meta.url).pathname], env: { ...process.env, ROSTER_URL: url, BRELLO_TOKEN: 'brl_test_key' } })
+    try {
+      await client.connect(transport)
+      const tools = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t]))
+      const t = tools.roster_insights
+      assert.ok(t)
+      for (const k of ['by', 'days', 'department', 'scope', 'limit']) assert.ok(t.inputSchema.properties[k], `roster_insights.${k}`)
+      assert.deepEqual(t.inputSchema.required ?? [], [])
+      assert.match(t.description, /^ADMIN KEYS ONLY/)
+      assert.match(t.description, /who is behind/)
+      assert.match(t.description, /credited to whoever holds the card now/)
+      assert.doesNotMatch(t.description, /[–—]|read-only|scoped|audited|privacy fence/i)
+      for (const name of t.description.match(/\b(?:roster|studio)_[a-z_]+\b/g).filter((n) => !/^studio_(waiting|not|revision|internal)/.test(n))) assert.ok(tools[name], `${name} is a real tool`)
+      await client.callTool({ name: 'roster_insights', arguments: {} })
+      await client.callTool({ name: 'roster_insights', arguments: { by: 'client', days: 7, scope: 'board' } })
+      assert.deepEqual(seen.map((s) => [s.query, s.params]), [['insights', {}], ['insights', { by: 'client', days: 7, scope: 'board' }]])
+    } finally { await client.close() }
+  })
+})
+
+test('1.19.0 says insights need an admin key, everywhere a person reads about it', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8')
+  assert.equal(CHANGELOG[0].version, '1.19.0')
+  assert.match(CHANGELOG[0].title, /admin keys/)
+  assert.match(CHANGELOG[0].items[0], /need admin access on your key/)
+  for (const item of CHANGELOG[0].items) assert.doesNotMatch(item, /[–—]|read-only|scoped|audited|privacy fence/i)
+  assert.match(read('./README.md'), /\| `brello insights \[client\\\|department\]` \| Admin keys\./)
+  assert.match(read('./QUERIES.md'), /`insights` needs admin access on your key\. Ask an admin if you need it\./)
+  assert.match(cli('help'), /Insights · admin keys/)
+  assert.match(cli('help', 'insights'), /Needs admin access on your key/)
+})
+
+test('a normal key refused insights is told to ask an admin, never to sign in again', async () => {
+  const { describeError } = await import('./lib/client.mjs')
+  const msg = 'Insights are not available on this key. Ask an admin if you need it.'
+  const said = describeError(Object.assign(new Error(msg), { status: 403, serverMessage: msg }))
+  assert.match(said, /Insights are not available on this key\. Ask an admin if you need it\./)
   assert.doesNotMatch(said, /brello auth|revoked or expired|reconnect/)
 })

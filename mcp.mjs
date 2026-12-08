@@ -78,6 +78,16 @@ server.tool('roster_holidays', 'Public holidays on the company calendar, plus th
   from: z.string().optional().describe('start date YYYY-MM-DD (needs to)'),
   to: z.string().optional().describe('end date YYYY-MM-DD, inclusive (needs from)'),
 }, wrap('holidays', window_))
+// ── insights ─────────────────────────────────────────────────────────────────
+server.tool('roster_insights', 'ADMIN KEYS ONLY (any other key is told to ask an admin). How the work is going, as numbers per person, client or department, from Brello cards and the Bricks Studio submissions linked to them. Use it for "who is behind", "who delivered the most this month", "which clients are waiting on us", "what is stuck with the client", "how many cards came back", "compare the teams". Each row: open, overdue and oldest_overdue_days (today), then over the last `days`: completed (cards marked done that are still done), completed_late (done after the due date), slips (a missed due date pushed later) and sent_back (sent back a stage), then the open Studio submissions: studio_waiting_on_client with studio_waiting_oldest_days, studio_not_opened_by_client, studio_not_sent_yet, studio_revision_requested and studio_internal_changes_requested. totals covers every row. Everything is credited to whoever holds the card now, so say that when you compare people. Counts only: for the cards behind a number use roster_overdue, roster_search or studio_submissions.' + DEPT_NOTE, {
+  by: z.enum(['person', 'client', 'department']).optional().describe('one row per person (default), client or department'),
+  days: z.number().int().min(1).max(90).optional().describe('how far back completed, slips and sent_back look; default 30'),
+  department: DEPT, scope: SCOPE,
+  limit: z.number().int().min(1).max(300).optional().describe('how many rows, default 60'),
+}, wrap('insights', (a = {}) => ({
+  ...(a.by ? { by: a.by } : {}), ...(a.days ? { days: a.days } : {}), ...(a.department ? { department: a.department } : {}),
+  ...(a.scope ? { scope: a.scope } : {}), ...(a.limit ? { limit: a.limit } : {}),
+})))
 server.tool('roster_comments', 'Recent comments on your team’s cards. Default scope "team" — pass scope "board" for the whole board. People you cannot see are taken out BEFORE the limit is applied, so a page is never emptied by them.' + DEPT_NOTE, { department: DEPT, scope: SCOPE, limit: z.number().int().min(1).max(200).optional().describe('how many comments, default 40, max 200') }, wrap('comments', reads))
 server.tool('roster_overdue', 'Overdue cards (past due, not done). Default scope "team" = your team\'s cards only — pass scope "board" for every overdue card on the board.' + DEPT_NOTE, { department: DEPT, scope: SCOPE }, wrap('overdue', reads))
 server.tool('roster_workload', 'Open + overdue card counts per person. Default scope "team" = your team only — pass scope "board" for everyone on the board (includes an Unassigned row). Someone who has left Bricks reads as their name marked (former), never a raw Slack id.' + DEPT_NOTE, { department: DEPT, scope: SCOPE }, wrap('workload', reads))

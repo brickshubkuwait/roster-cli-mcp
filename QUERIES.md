@@ -11,6 +11,7 @@ What each command returns.
 | `out` · `back "<name>"` | Admin keys. Who is away and the day they are back at work. See [Time off](#time-off). |
 | `available [date]` | Admin keys. Who is in on a day. See [Time off](#time-off). |
 | `holidays` | Public holidays: date, day, name, how far away, and whether a working day is lost. |
+| `insights [client\|department]` | Admin keys. How the work is going, as numbers per person, client or department. See [Insights](#insights). |
 | `overdue` | Cards past their due date and not done — card, client, assignee, due date. |
 | `workload` | Open + overdue card counts per person, so you can see who's buried. |
 | `active` | Who is tracking time right now, and on which card (live Hubstaff). |
@@ -55,6 +56,36 @@ Add `--json` to any command for machine output: the raw JSON response on stdout,
 | `created_at` · `updated_at` | When the shoot was booked and last changed |
 | `removed_at` · `removed_reason` | When it was removed and the reason given (reasons are recorded from 10 Oct 2026) |
 | `readiness` · `checklist` | What is still missing before the day, and each item's status: plan, budget, models, props, call time (null for non-shoot activities) |
+
+## Insights
+
+`insights` needs admin access on your key. Ask an admin if you need it.
+
+```bash
+brello insights                     # one row per person on your team, last 30 days
+brello insights client --board      # one row per client, the whole board
+brello insights department --days 7 # one row per department, last 7 days
+brello insights --department "Video Post Production"
+```
+
+Claude uses `roster_insights`.
+
+| Field | Meaning |
+|---|---|
+| `person` · `client` · `department` | The row, picked with `by` |
+| `open` | Live cards that are not done |
+| `overdue` · `oldest_overdue_days` | Open cards past their due date today, and how late the oldest one is |
+| `completed` · `completed_late` | Cards marked done in the window that are still done, and how many of those were done after the due date |
+| `slips` | Times a missed due date was pushed later, in the window |
+| `sent_back` | Times a card was sent back a stage, in the window |
+| `studio_waiting_on_client` · `studio_waiting_oldest_days` | Open Studio submissions sent to the client and still pending, and the days since the oldest was sent |
+| `studio_not_opened_by_client` | Of those, the client has not opened the link |
+| `studio_not_sent_yet` | Open Studio submissions pending and not sent to the client |
+| `studio_revision_requested` · `studio_internal_changes_requested` | Open Studio submissions where the client, or the internal review, asked for changes |
+| `totals` | The same numbers summed over every row |
+| `window` | `days`, `from` and `to` for the numbers that look back (default 30 days, up to 90) |
+
+Everything is credited to whoever holds the card now: a card that changed hands counts for its current assignee, client and department. Rows are sorted worst overdue first, 60 at a time (`--limit` up to 300).
 
 ## Time off
 

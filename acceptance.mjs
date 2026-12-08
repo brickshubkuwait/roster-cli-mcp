@@ -138,6 +138,20 @@ if (/not available on this key/i.test(offRaw)) {
 const hol = await call('roster_holidays')
 ok(Array.isArray(hol.data) && hol.data.every(h => h.date && h.name && 'working_day_lost' in h), `roster_holidays: ${hol.count} ahead`)
 
+// 7c) insights need an admin key too: numbers per person on an admin key, a plain refusal on any other.
+ok(!!byName.roster_insights && /^ADMIN KEYS ONLY/.test(byName.roster_insights.description), 'roster_insights is registered and marked for admin keys')
+const insRaw = (await client.callTool({ name: 'roster_insights', arguments: {} })).content[0].text
+if (/not available on this key/i.test(insRaw)) {
+  ok(/Ask an admin/.test(insRaw) && !/brello auth/.test(insRaw), 'roster_insights on a normal key: refused, told to ask an admin, not told to sign in again')
+} else {
+  const ins = await call('roster_insights')
+  ok(Array.isArray(ins.data) && ins.totals && ins.data.every(r => 'person' in r && 'open' in r && 'overdue' in r && 'completed' in r && 'studio_waiting_on_client' in r),
+    `roster_insights: ${ins.count} people, ${ins.totals?.open} open, ${ins.totals?.overdue} overdue (scope "${ins.scope}")`)
+  ok(ins.data.reduce((n, r) => n + r.open, 0) === ins.totals.open || ins.showing, 'roster_insights totals add up to the rows')
+  const byClient = await call('roster_insights', { by: 'client', days: 7 })
+  ok(byClient.by === 'client' && byClient.window?.days === 7 && byClient.data.every(r => 'client' in r), `roster_insights by client, last 7 days: ${byClient.count} clients`)
+}
+
 // 8) changelog is local and matches the package version
 const chlog = await call('roster_changelog')
 const pkgVersion = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./package.json', import.meta.url), 'utf8')).version

@@ -56,6 +56,7 @@ Claude can use the `roster_docs` tool for the same links and key guidance, witho
 | `brello back "<name>"` | Admin keys. When one person is back at work, anywhere in the company |
 | `brello available [date]` | Admin keys. Who is in on a day: available, away and back when, on a shoot. Up to 31 days with `--week`, `--next-week` or `--from` and `--to` |
 | `brello holidays` | Public holidays on the company calendar |
+| `brello insights [client\|department]` | Admin keys. How the work is going per person, client or department: open, overdue, finished, late, slips, sent back, and what is waiting in Bricks Studio. `--days N` (1 to 90), `--board`, `--department` |
 | `brello overdue` | Cards past their due date and not done |
 | `brello workload` | Open + overdue cards per person |
 | `brello active` | Who's tracking time right now (live Hubstaff) |

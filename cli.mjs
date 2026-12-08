@@ -143,6 +143,7 @@ const COMMANDS = {
   leaves:      { q: 'time_off', arg: '[name] [flags]' },
   available:   { q: 'availability', arg: '[YYYY-MM-DD] [--tomorrow|--week|--next-week] [--from YYYY-MM-DD --to YYYY-MM-DD]' },
   holidays:    { q: 'holidays', arg: '[--from YYYY-MM-DD --to YYYY-MM-DD]' },
+  insights:    { q: 'insights', arg: '[person|client|department] [--days N] [--board] [--department "<name>"]' },
   overdue:     { q: 'overdue' },
   workload:    { q: 'workload' },
   active:      { q: 'active' },
@@ -551,6 +552,7 @@ const DETAIL = {
   leaves:      { sum: 'The old name for brello out.', extra: 'Works the same way.  e.g.  brello out --week' },
   available:   { sum: 'Who is in on a day: available, away, on a shoot.', extra: 'With no argument: your team, today. Add a date (brello available 2026-12-14) or a window: --tomorrow, --week, --next-week, or --from YYYY-MM-DD --to YYYY-MM-DD (up to 31 days). --department "<name>" picks a department, --company covers everyone. AVAILABLE means expected at work and not on a shoot that day.  e.g.  brello available --tomorrow --department "Photography"' },
   holidays:    { sum: 'Public holidays on the company calendar.', extra: 'With no flags: the next 12 months. --from YYYY-MM-DD --to YYYY-MM-DD sets a range. Dates marked tentative follow the moon sighting and can move by a day.' },
+  insights:    { sum: 'How the work is going, per person, client or department.', extra: 'With no argument: one row per person on your team, over the last 30 days. Add client or department for a row per client or per department:  brello insights client. --days N looks back 1 to 90 days, --board covers the whole board, --limit N shows more rows. Everything is credited to whoever holds the card now. Needs admin access on your key.' + DEPT_HELP },
   overdue:     { sum: 'Cards that are past their due date and not yet done.', extra: 'No argument. Sorted oldest-first; the LATE column shows how many days each one has slipped.' + DEPT_HELP },
   workload:    { sum: 'How loaded each person is — open, overdue and done counts.', extra: 'No argument. Sorted by who has the most open cards; NEXT DUE is their soonest upcoming deadline.' + DEPT_HELP },
   active:      { sum: 'Who is tracking time right this second (live Hubstaff timers).', extra: 'No argument. FOR is how long the timer has been running; SINCE is when it started.' },
@@ -619,6 +621,7 @@ const LEGENDS = {
   user:        'STATUS = live / done / archived · STARTED→ENDED→DONE = work timeline',
   stages:      'CARDS = open cards here · OVERDUE = how many are late',
   departments: 'PEOPLE = headcount · ACTIVE NOW = tracking time',
+  insights:    'OVERDUE = late today · OLDEST = days the oldest one is late · DONE and LATE = finished in the window, and how many after the due date · SLIPS = a missed due date pushed later · BACK = sent back a stage · Studio: WITH CLIENT = sent and pending · UNOPENED = client has not opened it · WAITING = days since the oldest was sent · NOT SENT = pending, not sent yet · CHANGES = client or internal review asked for changes',
   out:         'TO = last day away · DAYS = working days off · BACK = first working day back · IN = how soon',
   back:        'TO = last day away · DAYS = working days off · BACK = first working day back · IN = how soon',
   leaves:      'TO = last day away · DAYS = working days off · BACK = first working day back · IN = how soon',
@@ -659,6 +662,7 @@ const EMPTY_HINTS = {
   back:     'no time off ahead',
   leaves:   'nobody is away in that window',
   holidays: 'no public holidays in that range',
+  insights: 'no cards in that scope',
   meetings: 'no meetings in that range',
   meeting:  'no action items were written for this meeting',
   clients:  'no clients matched that name',
@@ -688,7 +692,7 @@ function helpFor(name) {
 
 
 // Short forms for the command list; brello help <command> has the full flags.
-const HELP_ARG = { out: '[name] [flags]', available: '[YYYY-MM-DD] [flags]', holidays: '' }
+const HELP_ARG = { out: '[name] [flags]', available: '[YYYY-MM-DD] [flags]', holidays: '', insights: '[client|department] [flags]' }
 const HELP_DESC = { back: 'When one person is back at work' }
 function help() {
   const tty = process.stdout.isTTY
@@ -705,6 +709,7 @@ function help() {
     ] },
     { title: 'Your team',        cmds: ['stats', 'team', 'now', 'workload', 'overdue', 'active', 'departments'] },
     { title: 'Who is in · admin keys (holidays: every key)', cmds: ['out', 'back', 'available', 'holidays'] },
+    { title: 'Insights · admin keys', cmds: ['insights'] },
     { title: 'Cards & people',   cmds: ['search', 'user', 'client', 'clients', 'scope', 'card', 'due', 'done', 'blocked', 'recent', 'activity', 'card-activity', 'comments', 'reactions'] },
     { title: 'Board & production', cmds: ['stages', 'cards', 'stage-stats', 'shoots', 'meetings', 'meeting', 'readiness', 'studio'] },
     { title: 'Act on cards', rows: [
@@ -811,6 +816,7 @@ const VALUE_FLAGS = {
   leaves: ['from', 'to', 'department', 'dept'],
   available: ['from', 'to', 'department', 'dept'],
   holidays: ['from', 'to'],
+  insights: ['by', 'limit', 'department', 'dept'],
 }
 // Reads the gateway narrows by department — one department ("Video Edit") or a
 // whole family ("Video Post Production"). stage-stats has its own pair above.
@@ -979,6 +985,30 @@ if (def.q === 'client') {
 if (def.q === 'due')    { const n = parseInt(args[0], 10); if (Number.isFinite(n)) params.days = n; }
 if (def.q === 'done')   { const n = parseInt(args[0], 10); if (Number.isFinite(n)) params.days = n; }
 if (def.q === 'recent') { const n = parseInt(args[0], 10); if (Number.isFinite(n)) params.n = n; }
+// insights: a row per person (default), client or department, over the last N days.
+if (def.q === 'insights') {
+  const BY = { person: 'person', people: 'person', client: 'client', clients: 'client', department: 'department', departments: 'department', dept: 'department', depts: 'department' }
+  const word = (opts.by ?? args.join(' ')).trim().toLowerCase()
+  if (word) {
+    if (!BY[word]) { console.error('Pick person, client or department, e.g.   brello insights client'); process.exit(1) }
+    params.by = BY[word]
+  }
+  if (daysFlag !== null) {
+    const n = Number(daysFlag)
+    if (!Number.isInteger(n) || n < 1 || n > 90) { console.error('--days takes a whole number from 1 to 90, e.g.   brello insights --days 7'); process.exit(1) }
+    params.days = n
+  }
+  if (opts.limit !== undefined) {
+    const n = Number(opts.limit)
+    if (!Number.isInteger(n) || n < 1 || n > 300) { console.error('--limit takes a whole number from 1 to 300, e.g.   brello insights client --limit 100'); process.exit(1) }
+    params.limit = n
+  }
+  const d = opts.department ?? opts.dept
+  if (d !== undefined) {
+    if (!String(d).trim()) { console.error('--department takes a department or a family, e.g.   brello insights --department "Video Post Production"'); process.exit(1) }
+    params.department = String(d).trim()
+  }
+}
 if (def.q === 'readiness') {
   const raw = daysFlag ?? args[0]
   if (raw !== undefined) {
@@ -987,7 +1017,7 @@ if (def.q === 'readiness') {
     params.days = n
   }
 }
-if (daysFlag !== null && def.q !== 'readiness') { console.error('--days works with readiness. For due and done, pass the number, e.g.   brello due 3'); process.exit(1) }
+if (daysFlag !== null && def.q !== 'readiness' && def.q !== 'insights') { console.error('--days works with readiness and insights. For due and done, pass the number, e.g.   brello due 3'); process.exit(1) }
 
 // Human view only: nested fields read as one line, and the widest rows keep
 // their key columns. --json always returns every field untouched.
@@ -1009,6 +1039,19 @@ function humanRows(name, rows) {
       person: t.person, department: t.department, status: t.status, from: t.from, to: t.to,
       days: t.days_off, back: t.back_day, in: t.back_in, ...(t.type ? { type: t.type } : {}),
     }))
+  }
+  if (name === 'insights') {
+    const n = (v) => (v === null || v === undefined ? '' : v)
+    const d = (v) => (v === null || v === undefined ? '' : v + 'd')
+    return rows.map(r => {
+      const key = 'person' in r ? 'person' : 'client' in r ? 'client' : 'department'
+      return {
+        [key]: r[key], open: n(r.open), overdue: n(r.overdue), oldest: d(r.oldest_overdue_days),
+        done: n(r.completed), late: n(r.completed_late), slips: n(r.slips), back: n(r.sent_back),
+        'with client': n(r.studio_waiting_on_client), unopened: n(r.studio_not_opened_by_client), waiting: d(r.studio_waiting_oldest_days),
+        'not sent': n(r.studio_not_sent_yet), changes: (r.studio_revision_requested || 0) + (r.studio_internal_changes_requested || 0),
+      }
+    })
   }
   if (name === 'holidays') {
     return rows.map(h => ({ date: h.date, day: String(h.day || '').slice(0, 3), holiday: h.name, in: h.in, workday: h.working_day_lost ? 'yes' : 'no' }))
@@ -1087,6 +1130,12 @@ try {
     console.log(`\n${c.cyan('❯')} ${c.bold(k.title || k.id)}${c.dim('  ' + k.id)}`)
     if (sub) console.log('  ' + c.dim(sub))
     console.log(c.dim(`  ${r.count} entr${r.count === 1 ? 'y' : 'ies'} · newest first`) + '\n')
+  } else if (def.q === 'insights') {
+    const t = r.totals || {}
+    console.log(`\n${c.cyan('❯')} ${c.bold(cmd)}${c.dim(` · by ${r.by} · last ${r.window?.days} days · ${r.scope}`)}`)
+    console.log(`  ${c.green((t.open ?? 0) + ' open')}${c.dim(' · ')}${(t.overdue ?? 0) > 0 ? c.amber(t.overdue + ' overdue') : c.grey('0 overdue')}${c.dim(' · ')}${c.cyan((t.completed ?? 0) + ' done')}${c.dim(` (${t.completed_late ?? 0} late) · ${t.slips ?? 0} slips · ${t.sent_back ?? 0} sent back · ${t.studio_waiting_on_client ?? 0} with the client`)}`)
+    if (r.note_rows) console.log('  ' + c.dim(r.note_rows))
+    console.log('')
   } else if (r.client) {
     const t = r.totals || {}
     console.log(`\n${c.cyan('❯')} ${c.bold(r.client)}${c.dim('  client')}`)
