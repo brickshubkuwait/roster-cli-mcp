@@ -373,3 +373,16 @@ test('changelog: every item of every release is a real sentence', async () => {
   const { CHANGELOG } = await import('./lib/changelog.mjs')
   for (const r of CHANGELOG) for (let i = 0; i < r.items.length; i++) assert.ok(typeof r.items[i] === 'string' && r.items[i].length > 10, `${r.version} item ${i}`)
 })
+
+test('1.18.0 says who is out needs an admin key, everywhere a person reads about it', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8')
+  const mcp = read('./mcp.mjs')
+  assert.match(mcp, /server\.tool\('roster_time_off', 'ADMIN KEYS ONLY/)
+  assert.match(mcp, /server\.tool\('roster_availability', 'ADMIN KEYS ONLY/)
+  assert.doesNotMatch(mcp, /server\.tool\('roster_holidays', 'ADMIN/, 'holidays stay open to every key')
+  assert.match(read('./README.md'), /\| `brello out` \| Admin keys\./)
+  assert.match(read('./QUERIES.md'), /`out`, `back` and `available` need admin access on your key\./)
+  assert.match(CHANGELOG[0].title, /admin keys/)
+  assert.match(CHANGELOG[0].items[0], /need admin access on your key/)
+})

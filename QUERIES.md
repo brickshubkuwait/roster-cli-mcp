@@ -7,9 +7,9 @@ What each command returns.
 | Command | Returns |
 |---|---|
 | `stats` | Team size, and counts of open / done / overdue cards, plus how many people are tracking time right now. |
-| `team` | Your team members — name, role, and whether they're tracking. `away` reads `back 2026-12-13` for anyone on time off today. |
-| `out` · `back "<name>"` | Who is away and the day they are back at work. See [Time off](#time-off). |
-| `available [date]` | Who is in on a day. See [Time off](#time-off). |
+| `team` | Your team members — name, role, and whether they're tracking. On an admin key, `away` reads `back 2026-12-13` for anyone on time off today. |
+| `out` · `back "<name>"` | Admin keys. Who is away and the day they are back at work. See [Time off](#time-off). |
+| `available [date]` | Admin keys. Who is in on a day. See [Time off](#time-off). |
 | `holidays` | Public holidays: date, day, name, how far away, and whether a working day is lost. |
 | `overdue` | Cards past their due date and not done — card, client, assignee, due date. |
 | `workload` | Open + overdue card counts per person, so you can see who's buried. |
@@ -57,6 +57,8 @@ Add `--json` to any command for machine output: the raw JSON response on stdout,
 | `readiness` · `checklist` | What is still missing before the day, and each item's status: plan, budget, models, props, call time (null for non-shoot activities) |
 
 ## Time off
+
+`out`, `back` and `available` need admin access on your key. Ask an admin if you need it. `holidays` works on every key.
 
 ```bash
 brello back Sara                    # one person, anywhere in the company

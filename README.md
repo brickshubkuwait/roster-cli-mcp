@@ -51,10 +51,10 @@ Claude can use the `roster_docs` tool for the same links and key guidance, witho
 | Command | What it shows |
 |---|---|
 | `brello stats` | Team dashboard — size, open / done / overdue, who's tracking |
-| `brello team` | Your team members; AWAY shows the return day for anyone off today |
-| `brello out` | Who is away and the day each person is back at work. `--today`, `--tomorrow`, `--week`, `--next-week`, `--month`, `--next-month`, or `--from` and `--to`; `--company` for everyone |
-| `brello back "<name>"` | When one person is back at work, anywhere in the company |
-| `brello available [date]` | Who is in on a day: available, away and back when, on a shoot. Up to 31 days with `--week`, `--next-week` or `--from` and `--to` |
+| `brello team` | Your team members. On an admin key, AWAY shows the return day for anyone off today |
+| `brello out` | Admin keys. Who is away and the day each person is back at work. `--today`, `--tomorrow`, `--week`, `--next-week`, `--month`, `--next-month`, or `--from` and `--to`; `--company` for everyone |
+| `brello back "<name>"` | Admin keys. When one person is back at work, anywhere in the company |
+| `brello available [date]` | Admin keys. Who is in on a day: available, away and back when, on a shoot. Up to 31 days with `--week`, `--next-week` or `--from` and `--to` |
 | `brello holidays` | Public holidays on the company calendar |
 | `brello overdue` | Cards past their due date and not done |
 | `brello workload` | Open + overdue cards per person |
