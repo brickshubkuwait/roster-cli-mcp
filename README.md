@@ -67,7 +67,8 @@ Claude can use the `roster_docs` tool for the same links and key guidance, witho
 | `brello card-activity <id>` | One card's comments and activity trail in one feed, newest first; `--include comments\|activity`, `--limit` up to 400 and `--offset` for the next page. On an admin key this also opens an archived card |
 | `brello search "<text>"` | Find cards by title or client |
 | `brello user <name>` | Everything for one person: every card, live AND archived, with their open/done/archived totals + what they're tracking now. 500 cards a page, `--limit` up to 1000 and `--offset` for the next page |
-| `brello card <id>` | Every field on a card: workflow, Studio, Salesforce, send/view receipt, Slack thread, sizes and copy. On an admin key this also opens an archived card |
+| `brello card <id>` | Every field on a card, with the whole description, the shot brief and the attachments: workflow, Studio, Salesforce, send/view receipt, Slack thread, sizes and copy. On an admin key this also opens an archived card |
+| `brello card <id> --download <folder>` | Saves every file on the card into a folder (`--file "<name>"` for one, `--overwrite` to replace a file already there) |
 | `brello studio [filter]` | Bricks Studio review feed — status/version, comments, client views, and open/share links |
 | `brello client "<name>"` | Everything for one client — every in-scope card (live + done), who's on it, with open/done/overdue totals |
 | `brello scope "<client>" --month YYYY-MM` | One client in one month: what the contract sold vs what was shot, delivered and approved, per contract, plus special requests. `?` means unknown and a note says why. Add `--json` for the raw response. e.g. `brello scope "Sedra" --month 2026-10` |

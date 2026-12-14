@@ -610,13 +610,12 @@ test('1.20.0 MCP: roster_history is for admin keys and replaces one roster_card_
 
 test('1.20.0 says what needs an admin key, everywhere a person reads about it', () => {
   const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8')
-  const rel = CHANGELOG[0]
-  assert.equal(rel.version, '1.20.0')
+  const rel = CHANGELOG.find((r) => r.version === '1.20.0')
+  assert.ok(rel, '1.20.0 stays in the changelog')
   assert.equal(rel.date, '2026-12-14')
   assert.match(rel.title, /admin keys/)
   assert.match(rel.items[0], /need admin access on your key\. Ask an admin if you need it\./)
   for (const item of rel.items) assert.doesNotMatch(item, /[–—]|read-only|scoped|audited|privacy fence/i)
-  assert.equal(JSON.parse(read('./package.json')).version, '1.20.0')
   assert.match(read('./README.md'), /\| `brello history <name> --from YYYY-MM-DD --to YYYY-MM-DD` \| Admin keys\./)
   assert.match(read('./QUERIES.md'), /`history` needs admin access on your key\. Ask an admin if you need it\./)
   assert.match(read('./QUERIES.md'), /imported from Trello before June 2026 have no finish date/)

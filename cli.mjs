@@ -11,6 +11,7 @@ import { CHANGELOG, VERSION } from './lib/changelog.mjs'
 import { DOCS_URL, KEYS_URL, KEY_GUIDE } from './lib/docs.mjs'
 import { parseScopeArgs, deliverableRows, extraRows, entryHeading } from './lib/scope.mjs'
 import { STUDIO_SUBS, parseStudioArgs, runStudioRequest } from './lib/studio.mjs'
+import { downloadTo, ensureDir, pickAttachments, planDownloads } from './lib/download.mjs'
 import { homedir } from 'node:os'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -155,7 +156,7 @@ const COMMANDS = {
   'card-activity': { q: 'card_activity', arg: '<card> [--include comments|activity] [--limit n] [--offset n]' },
   search:      { q: 'search', arg: '"<text>"' },
   user:        { q: 'user', arg: '<name> [--limit n] [--offset n]' },
-  card:        { q: 'card', arg: '<id>' },
+  card:        { q: 'card', arg: '<id> [--download <folder>] [--file <name>]' },
   client:      { q: 'client', arg: '"<name>"' },
   scope:       { q: 'scope', arg: '"<client>" --month YYYY-MM [--json]' },
   due:         { q: 'due', arg: '[days]' },
@@ -565,7 +566,7 @@ const DETAIL = {
   'card-activity': { sum: 'One card’s comments and activity trail in one feed.', extra: 'Argument: a card id (the first 8 characters are enough). Newest first, comments and the trail together. --include comments or --include activity keeps one kind; --limit takes up to 400 (default 80), and --offset N reads the next page (the response says which offset is next). On an admin key this also opens an archived card. Mentions of hidden people are redacted to [hidden].  e.g.  brello card-activity 1c11685c --include comments   ·   brello card-activity 1c11685c --offset 80' },
   search:      { sum: 'Find cards by title or client name.', extra: 'Argument: the text to look for (quote it if it has spaces).' + DEPT_HELP + '  e.g.  brello search "reel"' },
   user:        { sum: 'A full dossier for one person, every card they own.', extra: 'Argument: a name (full or partial). Shows live AND archived cards, their totals, and what they are tracking now. 500 cards a page: --limit up to 1000, and --offset N for the next page (the response says which offset is next).  e.g.  brello user Samer   ·   brello user Samer --offset 500' },
-  card:        { sum: 'Everything about a single card.', extra: 'Argument: a card id (the first 8 characters are enough). Shows workflow, tracked effort, Studio submissions, review context, Slack thread, deliverable sizes and approved EN/AR copy. Self-service keys omit share/open URLs, invoices and delivery recipients. On an admin key this also opens an archived card, marked archived with the day it was archived. e.g. brello card 1c11685c' },
+  card:        { sum: 'Everything about a single card, with its brief and attachments.', extra: 'Argument: a card id (the first 8 characters are enough). Shows workflow, tracked effort, Studio submissions, review context, Slack thread, deliverable sizes and approved EN/AR copy, then the whole description, the shot brief (idea, fields, scenes and shot lines, references, notes from the shoot) and the attachments with type, size, who added them and when. --full shows everything even on a very long card. --download <folder> saves every file on the card into that folder (made if missing); --file "<name>" saves just one. A file already in the folder is kept unless you add --overwrite, and two files with the same name are saved side by side. Links (Slack, Drive, Studio) are listed, not downloaded.  e.g.  brello card 1c11685c --download ./1c11685c Self-service keys omit share/open URLs, invoices and delivery recipients. On an admin key this also opens an archived card, marked archived with the day it was archived. e.g. brello card 1c11685c' },
   stages:      { sum: 'The board’s workflow stages and how full each one is.', extra: 'No argument. CARDS = your team’s open cards in that stage; OVERDUE = how many of those are late.' + DEPT_HELP },
   departments: { sum: 'The roster’s departments and their headcount.', extra: 'No argument. ACTIVE NOW = how many people in each department are tracking time.' },
   shoots:      { sum: 'The shoot schedule, recent and upcoming (company-wide).', extra: 'With no flags: the last 7 days onward. --from YYYY-MM-DD --to YYYY-MM-DD (both together) sets a range. Filters: --client "<name>" (partial), --type "<shoot type>", --status <Confirmed|Pending|Canceled...>. --include-removed adds removed shoots with when and why. --json returns every field: id, code, client_id, account, contract_month, extended, session (2 of 4), scope, outputs (what the session is for, with quantities), models and models_arranged, prep (props, casting, wardrobe, setup, permit), drone_pilot, production_assistant, end_time, reel times, completed, feedback_session, jida_project_id, created_at, updated_at, removed_at, removed_reason. Money and HR fields are never returned. Each shoot also carries a readiness line (what is still missing).  e.g.  brello shoots --from 2026-10-01 --to 2026-10-31 --client Foodhall' },
@@ -816,6 +817,7 @@ const VALUE_FLAGS = {
   'stage-stats': ['department', 'dept', 'client'],
   cards: ['client', 'offset', 'limit', 'created-after', 'created-before', 'completed-after', 'completed-before'],
   'card-activity': ['include', 'limit', 'offset'],
+  card: ['download', 'file'],
   user: ['limit', 'offset'],
   history: ['from', 'to', 'limit', 'offset'],
   out: ['from', 'to', 'department', 'dept'],
@@ -992,6 +994,11 @@ if (def.q === 'search') {
 if (def.q === 'card') {
   params.id = (args[0] || '').trim()
   if (!params.id) { console.error('Add a card id (first 8 chars are fine), e.g.   brello card 1c11685c'); process.exit(1) }
+  if (opts.download !== undefined && !String(opts.download).trim()) { console.error(`Add a folder after --download, e.g.   brello card ${params.id} --download ./${params.id}`); process.exit(1) }
+  if (opts.file !== undefined && opts.download === undefined) { console.error(`--file works with --download, e.g.   brello card ${params.id} --download ./${params.id} --file "1.mp4"`); process.exit(1) }
+  if (flags.has('--overwrite') && opts.download === undefined) { console.error(`--overwrite works with --download, e.g.   brello card ${params.id} --download ./${params.id} --overwrite`); process.exit(1) }
+  // Every attachment and the whole description, not the first page of them.
+  if (flags.has('--full') || opts.download !== undefined) params.full = true
 }
 if (def.q === 'user') {
   params.who = args.join(' ').trim()
@@ -1168,8 +1175,91 @@ function renderHistory(r) {
   if (r.note) console.log('\n  ' + c.dim('▸ ' + r.note))
 }
 
+// card: the description, the shot brief and the attachments, after the fields.
+function renderCardText(d) {
+  const block = (title, text) => {
+    console.log('\n  ' + c.bold(title))
+    for (const line of String(text).split('\n')) console.log('  ' + c.dim('│ ') + line)
+  }
+  if (d.description) block('description', d.description + (d.description_truncated ? `\n… cut at ${d.description.length} of ${d.description_length} characters, add --full for all of it` : ''))
+  const b = d.brief
+  if (b) {
+    const v = b.video || {}
+    const lines = []
+    const head = [v.number, v.name].filter(Boolean).join(' · ')
+    if (head) lines.push(head + (b.skipped ? '  (not sent for editing)' : ''))
+    if (b.plan?.name) lines.push(`plan: ${b.plan.name}${b.plan.shoot_date ? ', shoot ' + b.plan.shoot_date : ''}`)
+    if (v.idea) lines.push(`idea: ${v.idea}`)
+    for (const f of v.fields || []) lines.push(`${f.label}: ${f.value}`)
+    for (const sc of v.scenes || []) {
+      lines.push(sc.name)
+      for (const l of sc.lines || []) lines.push(`  ${l.done ? '✓' : '•'} ${[l.shot_type, l.text].filter(Boolean).join(': ')}${l.transition ? ' → ' + l.transition : ''}${l.model ? ' · ' + l.model : ''}`)
+    }
+    if (v.locations?.length) lines.push(`locations: ${v.locations.join(', ')}`)
+    if (v.elements?.length) lines.push(`items: ${v.elements.join(', ')}`)
+    if (v.models?.length) lines.push(`models: ${v.models.join(', ')}`)
+    if (v.reference_video?.url) lines.push(`reference video: ${v.reference_video.url}`)
+    for (const ref of v.references || []) lines.push(`reference: ${ref.url || ref.preview_url}`)
+    const os = b.on_set || {}
+    if (os.shots) lines.push(`on set: ${os.shots}${os.minutes_on_set ? `, ${os.minutes_on_set} min` : ''}`)
+    if (os.note_for_edit) lines.push(`note for the edit: ${os.note_for_edit}`)
+    for (const n of os.notes || []) lines.push(`note${n.by ? ' from ' + n.by : ''}${n.at ? ' (' + n.at + ')' : ''}: ${n.body}`)
+    if (lines.length) block('brief', lines.join('\n'))
+  }
+  const att = d.attachments || []
+  if (att.length) {
+    console.log('\n  ' + c.bold('attachments') + c.dim(`  ${att.length}${d.attachments_truncated ? ' of ' + d.attachments_total : ''}`))
+    table(att.map((a) => ({ name: a.name || '', type: a.kind === 'file' ? (a.mime || 'file') : 'link', size: a.size || '', by: a.uploaded_by || '', added: a.uploaded_at || '' })), 'card')
+    for (const a of att) {
+      const url = a.url || a.share_url
+      if (url && !TTY) console.log('    ' + (a.name || '') + ': ' + url)
+    }
+    if (att.some((a) => a.kind === 'file')) console.log('  ' + c.dim(`save them:  brello card ${params.id} --download <folder>   ·   one file:  --file "<name>"`))
+  }
+}
+
+// card --download: save the card's files into a folder (lib/download.mjs).
+async function runDownload(r) {
+  const d = r?.data
+  if (!d) { const msg = r?.note || 'not found in your scope'; if (JSON_OUT) emit({ ok: false, error: msg }); else console.error('✖ ' + msg); process.exitCode = 1; return }
+  const picked = pickAttachments(d.attachments, opts.file)
+  if (picked.error) { if (JSON_OUT) emit({ ok: false, error: picked.error }); else console.error('✖ ' + picked.error); process.exitCode = 1; return }
+  if (!picked.files.length) {
+    const msg = 'This card has no files to download.' + (picked.links.length ? ` It has ${picked.links.length} link${picked.links.length === 1 ? '' : 's'}; brello card ${params.id} lists them.` : '')
+    if (JSON_OUT) emit({ ok: true, card: d.card, saved: [], skipped: [], failed: [], note: msg }); else console.log('\n  ' + c.amber(msg) + '\n')
+    return
+  }
+  const dir = ensureDir(opts.download)
+  const plan = planDownloads(dir, picked.files, { overwrite: flags.has('--overwrite') })
+  if (!JSON_OUT) console.log(`\n${c.cyan('❯')} ${c.bold(d.card || params.id)}${c.dim(`  ${plan.length} file${plan.length === 1 ? '' : 's'} → ${dir}`)}`)
+  const saved = [], skipped = [], failed = []
+  for (const p of plan) {
+    const size = p.attachment.size ? c.dim('  ' + p.attachment.size) : ''
+    if (p.skip) {
+      skipped.push({ name: p.name, path: p.path, reason: 'already there' })
+      if (!JSON_OUT) console.log(`  ${c.amber('•')} ${p.name}${c.dim('  already there, kept (add --overwrite to replace it)')}`)
+      continue
+    }
+    try {
+      await withSpinner(`saving · ${p.name}`, () => downloadTo(p.attachment.url, p.path))
+      saved.push({ name: p.name, path: p.path, size_bytes: p.attachment.size_bytes ?? null })
+      if (!JSON_OUT) console.log(`  ${c.green('✓')} ${p.name}${size}`)
+    } catch (e) {
+      failed.push({ name: p.name, error: String(e?.message || e) })
+      if (!JSON_OUT) console.log(`  ${c.red('✖')} ${p.name}${c.dim('  ' + String(e?.message || e))}`)
+    }
+  }
+  if (JSON_OUT) emit({ ok: failed.length === 0, card: d.card, folder: dir, saved, skipped, failed })
+  else {
+    console.log('\n  ' + c.dim(`${saved.length} saved · ${skipped.length} kept · ${failed.length} failed`) + '\n')
+    printNotice('\n\n')
+  }
+  if (failed.length) process.exitCode = 1
+}
+
 try {
   const r = await withSpinner(`querying · ${cmd}`, () => callRoster(def.q, params))
+  if (def.q === 'card' && opts.download !== undefined) { await runDownload(r); process.exit(process.exitCode || 0) }
   if (JSON_OUT) { emit(r); process.exit(0) }
   if (def.q === 'history') {
     renderHistory(r)
@@ -1236,6 +1326,10 @@ try {
     if (leg && r.data.length && typeof r.data[0] === 'object' && Object.keys(r.data[0]).length >= 4) {
       console.log('  ' + c.dim('legend:  ') + c.dim(leg))
     }
+  } else if (def.q === 'card' && r.data) {
+    const { description, description_truncated, description_length, brief, attachments, attachments_total, attachments_truncated, ...rest } = r.data
+    printObject(rest)
+    renderCardText(r.data)
   } else printObject(r.data)
   if (def.q === 'card_activity') nextPageLine(r, `brello card-activity ${params.id}${params.limit ? ' --limit ' + params.limit : ''}${params.include ? ' --include ' + params.include : ''}`)
   if (def.q === 'user') nextPageLine({ ...r, total: r.totals?.cards }, `brello user ${quoteArg(params.who)}${params.limit ? ' --limit ' + params.limit : ''}`)
