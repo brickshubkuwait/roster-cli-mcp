@@ -57,16 +57,17 @@ Claude can use the `roster_docs` tool for the same links and key guidance, witho
 | `brello available [date]` | Admin keys. Who is in on a day: available, away and back when, on a shoot. Up to 31 days with `--week`, `--next-week` or `--from` and `--to` |
 | `brello holidays` | Public holidays on the company calendar |
 | `brello insights [client\|department]` | Admin keys. How the work is going per person, client or department: open, overdue, finished, late, slips, sent back, and what is waiting in Bricks Studio. `--days N` (1 to 90), `--board`, `--department` |
+| `brello history <name> --from YYYY-MM-DD --to YYYY-MM-DD` | Admin keys. One person's cards, live, done and archived, with every comment and move in the range, oldest first. Up to 100 days; 25 cards a page, `--limit` up to 100 and `--offset` for the next page; `--json` for the raw response |
 | `brello overdue` | Cards past their due date and not done |
 | `brello workload` | Open + overdue cards per person |
 | `brello active` | Who's tracking time right now (live Hubstaff) |
 | `brello comments` | Recent comments on your team's cards; `--limit` up to 200 |
 | `brello reactions` | Recent emoji reactions on your team's cards |
 | `brello activity` | Card history — moves (stage→stage), comments, splits, edits; `--limit` up to 300 |
-| `brello card-activity <id>` | One card's comments and activity trail in one feed, newest first; `--include comments\|activity`, `--limit` up to 400 |
+| `brello card-activity <id>` | One card's comments and activity trail in one feed, newest first; `--include comments\|activity`, `--limit` up to 400 and `--offset` for the next page. On an admin key this also opens an archived card |
 | `brello search "<text>"` | Find cards by title or client |
-| `brello user <name>` | Everything for one person — every card, live AND archived, with their open/done/archived totals + what they're tracking now |
-| `brello card <id>` | Every field on a card — workflow, Studio, Salesforce, send/view receipt, Slack thread, sizes and copy |
+| `brello user <name>` | Everything for one person: every card, live AND archived, with their open/done/archived totals + what they're tracking now. 500 cards a page, `--limit` up to 1000 and `--offset` for the next page |
+| `brello card <id>` | Every field on a card: workflow, Studio, Salesforce, send/view receipt, Slack thread, sizes and copy. On an admin key this also opens an archived card |
 | `brello studio [filter]` | Bricks Studio review feed — status/version, comments, client views, and open/share links |
 | `brello client "<name>"` | Everything for one client — every in-scope card (live + done), who's on it, with open/done/overdue totals |
 | `brello scope "<client>" --month YYYY-MM` | One client in one month: what the contract sold vs what was shot, delivered and approved, per contract, plus special requests. `?` means unknown and a note says why. Add `--json` for the raw response. e.g. `brello scope "Sedra" --month 2026-10` |
@@ -77,7 +78,7 @@ Claude can use the `roster_docs` tool for the same links and key guidance, witho
 | `brello now` | Live pulse — who's tracking now, what's due today, and the latest card moves |
 | `brello stages` | Board stages with your team's open card count in each |
 | `brello departments` | The roster's departments and headcount |
-| `brello cards ["<stage>"]` | Every card in a stage or matching filters; `--history` adds each card's stage history; `--created-after` / `--created-before YYYY-MM-DD`; 200 a page, `--limit` up to 1000 and `--offset` for the next page |
+| `brello cards ["<stage>"]` | Every card in a stage or matching filters; `--history` adds each card's stage history; `--created-after` / `--created-before YYYY-MM-DD`; `--completed-after` / `--completed-before YYYY-MM-DD` by the day a card was last marked done (cards imported from Trello before June 2026 have no finish date); `--archived` adds archived cards on admin keys, with `--completed-after`; 200 a page, `--limit` up to 1000 and `--offset` for the next page |
 | `brello stage-stats` | Stage usage over the board's history; `--department` and `--client` narrow it |
 | `brello shoots` | The company-wide shoot schedule; `--from`/`--to`, `--client`, `--type`, `--status`, `--include-removed`; each shoot has a readiness line |
 | `brello meetings` | Meetings with owner, attendees and minutes status; `--from`/`--to` (or `--since`/`--until`), `--client`, `--owner`, `--limit` |

@@ -152,6 +152,46 @@ if (/not available on this key/i.test(insRaw)) {
   ok(byClient.by === 'client' && byClient.window?.days === 7 && byClient.data.every(r => 'client' in r), `roster_insights by client, last 7 days: ${byClient.count} clients`)
 }
 
+// 7d) 1.20.0: paging on one card and one person, finish dates on every key,
+// archived cards and the history export on admin keys only.
+const kwDay = (back) => new Date(Date.now() + 3 * 3600e3 - back * 86400e3).toISOString().slice(0, 10)
+const someCard = teamDetailCards.data[0]?.id
+if (someCard) {
+  const page = await call('roster_card_activity', { id: someCard, limit: 1 })
+  ok(typeof page.total === 'number' && page.offset === 0 && page.limit === 1 && (page.next_offset === null || page.next_offset === 1) && (page.total > 1) === (page.next_offset === 1),
+    `roster_card_activity pages: ${page.count} of ${page.total}, next_offset ${page.next_offset}`)
+}
+const someone = team.data.find(m => m.name)?.name
+if (someone) {
+  const u = await call('roster_user_cards', { who: someone, limit: 1 })
+  ok(!u.person || (u.offset === 0 && u.limit === 1 && 'next_offset' in u && u.data.length <= 1), `roster_user_cards pages for ${someone}: next_offset ${u.next_offset}`)
+}
+const finished = await call('roster_cards', { scope: 'board', completed_after: kwDay(30), limit: 50 })
+ok(Array.isArray(finished.data) && finished.data.every(c => /^\d{4}-\d{2}-\d{2}$/.test(c.completed) && c.completed >= kwDay(30)), `roster_cards completed_after: ${finished.count} cards finished in the last 30 days, each with its day`)
+ok(!!byName.roster_history && /^ADMIN KEYS ONLY/.test(byName.roster_history.description), 'roster_history is registered and marked for admin keys')
+const archRaw = (await client.callTool({ name: 'roster_cards', arguments: { scope: 'board', completed_after: kwDay(60), archived: true, limit: 50 } })).content[0].text
+const histArgs = { who: someone || 'a', from: kwDay(30), to: kwDay(0), limit: 5 }
+const histRaw = (await client.callTool({ name: 'roster_history', arguments: histArgs })).content[0].text
+if (/not available on this key/i.test(archRaw)) {
+  ok(/Ask an admin/.test(archRaw) && !/brello auth/.test(archRaw), 'roster_cards archived on a normal key: refused, told to ask an admin, not told to sign in again')
+  ok(/not available on this key/i.test(histRaw) && /Ask an admin/.test(histRaw) && !/brello auth/.test(histRaw), 'roster_history on a normal key: refused, told to ask an admin, not told to sign in again')
+} else {
+  const arch = JSON.parse(archRaw.replace(/\nNotice: .*$/, ''))
+  ok(Array.isArray(arch.data) && arch.data.every(c => c.completed), `roster_cards archived: ${arch.count} cards finished in 60 days, live and archived, each with its day`)
+  const oneArchived = arch.data.find(c => c.archived === true)
+  if (oneArchived) {
+    const d = await call('roster_card', { id: oneArchived.id })
+    ok(d.data?.archived === true && !!d.data?.archived_at, `roster_card opens archived card ${oneArchived.id}`)
+    const t = await call('roster_card_activity', { id: oneArchived.id, limit: 5 })
+    ok(t.card?.archived === true, `roster_card_activity opens archived card ${oneArchived.id}`)
+  } else console.log('  · no archived card finished in the last 60 days, archived open check skipped')
+  const h = JSON.parse(histRaw.replace(/\nNotice: .*$/, ''))
+  ok(!h.person || (h.range?.from === histArgs.from && h.totals && Array.isArray(h.data) && h.data.every(c => ['live', 'done', 'archived'].includes(c.status) && Array.isArray(c.rows) && c.rows.every(r => r.at && r.type && 'what' in r))),
+    `roster_history ${someone}: ${h.totals?.cards_with_history ?? 0} of ${h.totals?.cards_held ?? 0} cards with activity, ${h.totals?.rows ?? 0} rows`)
+  const tooLong = (await client.callTool({ name: 'roster_history', arguments: { ...histArgs, from: kwDay(150) } })).content[0].text
+  ok(/^Error:/.test(tooLong) && /the most is 100|100 days/.test(tooLong), 'roster_history refuses a range over 100 days')
+}
+
 // 8) changelog is local and matches the package version
 const chlog = await call('roster_changelog')
 const pkgVersion = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./package.json', import.meta.url), 'utf8')).version

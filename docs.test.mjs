@@ -466,10 +466,11 @@ test('MCP: roster_insights exists, is marked for admin keys and forwards its fil
 test('1.19.0 says insights need an admin key, everywhere a person reads about it', async () => {
   const { readFileSync } = await import('node:fs')
   const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8')
-  assert.equal(CHANGELOG[0].version, '1.19.0')
-  assert.match(CHANGELOG[0].title, /admin keys/)
-  assert.match(CHANGELOG[0].items[0], /need admin access on your key/)
-  for (const item of CHANGELOG[0].items) assert.doesNotMatch(item, /[–—]|read-only|scoped|audited|privacy fence/i)
+  const rel = CHANGELOG.find((r) => r.version === '1.19.0')
+  assert.equal(rel.date, '2026-12-10')
+  assert.match(rel.title, /admin keys/)
+  assert.match(rel.items[0], /need admin access on your key/)
+  for (const item of rel.items) assert.doesNotMatch(item, /[–—]|read-only|scoped|audited|privacy fence/i)
   assert.match(read('./README.md'), /\| `brello insights \[client\\\|department\]` \| Admin keys\./)
   assert.match(read('./QUERIES.md'), /`insights` needs admin access on your key\. Ask an admin if you need it\./)
   assert.match(cli('help'), /Insights · admin keys/)
@@ -482,4 +483,173 @@ test('a normal key refused insights is told to ask an admin, never to sign in ag
   const said = describeError(Object.assign(new Error(msg), { status: 403, serverMessage: msg }))
   assert.match(said, /Insights are not available on this key\. Ask an admin if you need it\./)
   assert.doesNotMatch(said, /brello auth|revoked or expired|reconnect/)
+})
+
+// ── 1.20.0: archived cards, finish dates, paging and the history export ──
+const HISTORY = {
+  ok: true, scope: 'board', filter: 'f',
+  person: { name: 'Sara Ahmed', department: 'Video Edit', role: 'video_editor' },
+  range: { from: '2026-11-01', to: '2026-11-30' },
+  totals: { cards_held: 40, cards_with_history: 2, rows: 3 },
+  count: 2, offset: 0, limit: 1, next_offset: 1,
+  data: [
+    { id: 'aaaa1111', card: 'JUN Reel 1', client: 'Foodhall', status: 'archived', stage: 'Done', created: '2026-10-28', completed_in_range: '2026-11-20 14:05', rows_in_range: 2,
+      rows: [{ at: '2026-11-02 09:00', type: 'activity', by: 'Sara Ahmed', what: 'moved Sprint to Review' }, { at: '2026-11-20 14:05', type: 'comment', by: 'Omar Khan', what: 'final cut is up' }] },
+    { id: 'bbbb2222', card: 'Story pack', client: 'Acme', status: 'live', stage: 'Sprint', created: '2026-11-10', completed_in_range: null, rows_in_range: 1, rows_shown: 1, more: 'first 1 of 1 rows; read the rest with card_activity',
+      rows: [{ at: '2026-11-11 10:00', type: 'comment', by: 'Sara Ahmed', what: 'started' }] },
+  ],
+  note: 'cards the person holds now, newest activity first · each trail oldest first',
+}
+const CARD_ACTIVITY = {
+  ok: true, scope: 'team', card: { id: 'aaaa1111', title: 'JUN Reel 1', client: 'Foodhall', stage: 'Done', assignee: 'Sara Ahmed', archived: true },
+  count: 1, total: 3, offset: 0, limit: 1, next_offset: 1, data: [{ at: '2026-11-20 14:05', type: 'comment', by: 'Omar Khan', what: 'final cut is up' }],
+}
+const USER = { ok: true, scope: 'team', person: { name: 'Sara Ahmed', department: 'Video Edit', role: 'video_editor' }, totals: { cards: 3, live: 1, done: 1, archived: 1 }, count: 1, offset: 0, limit: 1, next_offset: 1, data: [{ id: 'aaaa1111', card: 'JUN Reel 1', status: 'archived' }] }
+
+test('1.20.0: every new flag reaches the server, and a bad one never leaves', async () => {
+  await withGateway((j) => [200, j.query === 'history' ? HISTORY : j.query === 'card_activity' ? CARD_ACTIVITY : j.query === 'user' ? USER : { ok: true, count: 0, data: [] }], async (url, seen) => {
+    const runs = [
+      [['history', 'Sara', 'Ahmed', '--from', '2026-11-01', '--to=2026-11-30'], 'history', { who: 'Sara Ahmed', from: '2026-11-01', to: '2026-11-30' }],
+      [['history', 'Sara', '--from', '2026-11-01', '--to', '2026-11-30', '--limit', '100', '--offset', '25'], 'history', { who: 'Sara', from: '2026-11-01', to: '2026-11-30', limit: 100, offset: 25 }],
+      [['card-activity', '1c11685c', '--offset', '80'], 'card_activity', { id: '1c11685c', offset: 80 }],
+      [['card-activity', '1c11685c', '--offset=0', '--limit', '400'], 'card_activity', { id: '1c11685c', limit: 400, offset: 0 }],
+      [['user', 'Samer', '--offset', '500', '--limit', '1000'], 'user', { who: 'Samer', limit: 1000, offset: 500 }],
+      [['cards', '--board', '--completed-after', '2026-11-01', '--completed-before', '2026-11-30'], 'cards', { scope: 'board', completed_after: '2026-11-01', completed_before: '2026-11-30' }],
+      [['cards', '--board', '--completed-after=2026-11-01', '--archived'], 'cards', { scope: 'board', completed_after: '2026-11-01', archived: true }],
+    ]
+    for (const [args, query, params] of runs) {
+      const before = seen.length
+      const r = await run(url, ...args, '--json')
+      assert.equal(r.code, 0, args.join(' ') + ': ' + r.stderr)
+      assert.equal(seen[before].query, query, args.join(' '))
+      assert.deepEqual(seen[before].params, params, args.join(' '))
+    }
+    const j = await run(url, 'history', 'Sara', '--from', '2026-11-01', '--to', '2026-11-30', '--json')
+    assert.deepEqual(JSON.parse(j.stdout), HISTORY, '--json prints the raw response')
+    assert.doesNotMatch(j.stdout, ANSI)
+    const calls = seen.length
+    for (const bad of [
+      ['history'], ['history', 'Sara'], ['history', 'Sara', '--from', '2026-11-01'], ['history', 'Sara', '--from', 'nov', '--to', '2026-11-30'],
+      ['history', 'Sara', '--from', '2026-11-30', '--to', '2026-11-01'], ['history', 'Sara', '--from', '2026-11-01', '--to', '2026-11-30', '--limit', '101'],
+      ['card-activity', '1c11685c', '--offset', '-1'], ['card-activity', '1c11685c', '--offset'], ['user', 'Samer', '--limit', '1001'], ['user', 'Samer', '--offset', 'x'],
+      ['cards', '--board', '--archived'], ['cards', '--completed-before', '2026-11-30', '--archived'], ['cards', '--completed-after', '11/01/2026'],
+    ]) {
+      const r = await run(url, ...bad)
+      assert.equal(r.code, 1, bad.join(' '))
+      assert.match(r.stderr, /e\.g\./, bad.join(' '))
+    }
+    assert.equal(seen.length, calls, 'a bad command never reaches the server')
+  })
+})
+
+test('1.20.0: history reads as a totals line, then one block per card; paged reads print the next command', async () => {
+  await withGateway((j) => [200, j.query === 'history' ? HISTORY : j.query === 'card_activity' ? CARD_ACTIVITY : j.query === 'user' ? USER : { ok: true, count: 1, data: { card: 'JUN Reel 1', stage: 'Done', done: true, archived: true, archived_at: '2026-11-25 10:00' } }], async (url) => {
+    const h = await run(url, 'history', 'Sara', 'Ahmed', '--from', '2026-11-01', '--to', '2026-11-30', '--limit', '1')
+    assert.equal(h.code, 0, h.stderr)
+    for (const want of [/Sara Ahmed\s+video editor · Video Edit\s+history · 2026-11-01 to 2026-11-30/, /2 cards with activity of 40 held · 3 rows/,
+      /JUN Reel 1\s+aaaa1111\s+·\s+Foodhall · archived · Done · completed 2026-11-20 14:05/, /Story pack\s+bbbb2222\s+·\s+Acme · live · Sprint/,
+      /AT[\s│]+TYPE[\s│]+BY[\s│]+WHAT/, /moved Sprint to Review/, /first 1 of 1 rows; read the rest with card_activity/,
+      /1 to 2 of 2\s+·\s+next page:\s+brello history "Sara Ahmed" --from 2026-11-01 --to 2026-11-30 --limit 1 --offset 1/]) assert.match(h.stdout, want)
+    assert.doesNotMatch(h.stdout, /null|undefined|\[object Object\]|0 live/)
+    const a = await run(url, 'card-activity', '1c11685c', '--limit', '1')
+    assert.equal(a.code, 0, a.stderr)
+    assert.match(a.stdout, /JUN Reel 1\s+aaaa1111\s+archived/)
+    assert.match(a.stdout, /1 of 3 entries/)
+    assert.match(a.stdout, /1 to 1 of 3\s+·\s+next page:\s+brello card-activity 1c11685c --limit 1 --offset 1/)
+    const u = await run(url, 'user', 'Sara', 'Ahmed', '--limit', '1')
+    assert.equal(u.code, 0, u.stderr)
+    assert.match(u.stdout, /next page:\s+brello user "Sara Ahmed" --limit 1 --offset 1/)
+    const c = await run(url, 'card', 'aaaa1111')
+    assert.equal(c.code, 0, c.stderr)
+    assert.match(c.stdout, /archived\s+since 2026-11-25 10:00/)
+  })
+  await withGateway(() => [200, { ok: true, scope: 'board', filter: 'f', count: 0, data: [], note: 'no one matching "Zed" in your scope' }], async (url) => {
+    const r = await run(url, 'history', 'Zed', '--from', '2026-11-01', '--to', '2026-11-30')
+    assert.equal(r.code, 0, r.stderr)
+    assert.match(r.stdout, /no match/)
+    assert.match(r.stdout, /no one matching "Zed" in your scope/)
+    assert.doesNotMatch(r.stdout, /undefined|null/)
+  })
+})
+
+test('1.20.0 MCP: roster_history is for admin keys and replaces one roster_card_activity per card; new params are forwarded', async () => {
+  await withGateway(() => [200, { ok: true, count: 0, data: [] }], async (url, seen) => {
+    const client = new Client({ name: 'history-test', version: '1.0.0' })
+    const transport = new StdioClientTransport({ command: process.execPath, args: [new URL('./mcp.mjs', import.meta.url).pathname], env: { ...process.env, ROSTER_URL: url, BRELLO_TOKEN: 'brl_test_key' } })
+    try {
+      await client.connect(transport)
+      const tools = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t]))
+      const t = tools.roster_history
+      assert.ok(t)
+      for (const k of ['who', 'from', 'to', 'limit', 'offset']) assert.ok(t.inputSchema.properties[k], `roster_history.${k}`)
+      assert.deepEqual([...(t.inputSchema.required ?? [])].sort(), ['from', 'to', 'who'])
+      assert.match(t.description, /^ADMIN KEYS ONLY/)
+      assert.match(t.description, /instead of calling roster_card_activity once per card/)
+      assert.doesNotMatch(t.description, /[–—]|read-only|scoped|audited|privacy fence/i)
+      for (const name of t.description.match(/\broster_[a-z_]+\b/g)) assert.ok(tools[name], `${name} is a real tool`)
+      assert.ok(tools.roster_card_activity.inputSchema.properties.offset)
+      for (const k of ['limit', 'offset']) assert.ok(tools.roster_user_cards.inputSchema.properties[k], `roster_user_cards.${k}`)
+      for (const k of ['completed_after', 'completed_before', 'archived']) assert.ok(tools.roster_cards.inputSchema.properties[k], `roster_cards.${k}`)
+      for (const name of ['roster_card', 'roster_card_activity']) assert.match(tools[name].description, /On an admin key this also opens an archived card/, name)
+      assert.match(tools.roster_cards.description, /imported from Trello before June 2026 have no finish date/)
+      await client.callTool({ name: 'roster_history', arguments: { who: 'Sara', from: '2026-11-01', to: '2026-11-30' } })
+      await client.callTool({ name: 'roster_history', arguments: { who: 'Sara', from: '2026-11-01', to: '2026-11-30', limit: 100, offset: 0 } })
+      await client.callTool({ name: 'roster_card_activity', arguments: { id: '1c11685c', offset: 0 } })
+      await client.callTool({ name: 'roster_user_cards', arguments: { who: 'Sara', limit: 1000, offset: 500 } })
+      await client.callTool({ name: 'roster_cards', arguments: { scope: 'board', completed_after: '2026-11-01', completed_before: '2026-11-30', archived: true } })
+      assert.deepEqual(seen.map((s) => [s.query, s.params]), [
+        ['history', { who: 'Sara', from: '2026-11-01', to: '2026-11-30' }],
+        ['history', { who: 'Sara', from: '2026-11-01', to: '2026-11-30', limit: 100, offset: 0 }],
+        ['card_activity', { id: '1c11685c', offset: 0 }],
+        ['user', { who: 'Sara', limit: 1000, offset: 500 }],
+        ['cards', { scope: 'board', completed_after: '2026-11-01', completed_before: '2026-11-30', archived: true }],
+      ])
+    } finally { await client.close() }
+  })
+})
+
+test('1.20.0 says what needs an admin key, everywhere a person reads about it', () => {
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8')
+  const rel = CHANGELOG[0]
+  assert.equal(rel.version, '1.20.0')
+  assert.equal(rel.date, '2026-12-14')
+  assert.match(rel.title, /admin keys/)
+  assert.match(rel.items[0], /need admin access on your key\. Ask an admin if you need it\./)
+  for (const item of rel.items) assert.doesNotMatch(item, /[–—]|read-only|scoped|audited|privacy fence/i)
+  assert.equal(JSON.parse(read('./package.json')).version, '1.20.0')
+  assert.match(read('./README.md'), /\| `brello history <name> --from YYYY-MM-DD --to YYYY-MM-DD` \| Admin keys\./)
+  assert.match(read('./QUERIES.md'), /`history` needs admin access on your key\. Ask an admin if you need it\./)
+  assert.match(read('./QUERIES.md'), /imported from Trello before June 2026 have no finish date/)
+  assert.match(cli('help'), /Insights · admin keys[\s\S]*history <name> --from --to/)
+  const hh = cli('help', 'history')
+  assert.match(hh, /brello history <name> --from YYYY-MM-DD --to YYYY-MM-DD/)
+  assert.match(hh, /Needs admin access on your key\. Ask an admin if you need it\./)
+  assert.match(cli('help', 'cards'), /--completed-after[\s\S]*imported from Trello before June 2026 have no finish date[\s\S]*--archived/)
+  assert.match(cli('help', 'card-activity'), /--offset N[\s\S]*On an admin key this also opens an archived card/)
+  assert.match(cli('help', 'card'), /On an admin key this also opens an archived card/)
+  for (const name of ['history', 'cards', 'card-activity', 'card', 'user']) assert.doesNotMatch(cli('help', name), /[–—]|read-only|scoped|audited|privacy fence/i, name)
+})
+
+test('refusals for archived cards and the history export tell a normal key to ask an admin', async () => {
+  const { describeError } = await import('./lib/client.mjs')
+  for (const msg of ['Archived cards are not available on this key. Ask an admin if you need it.', 'The history export is not available on this key. Ask an admin if you need it.']) {
+    const said = describeError(Object.assign(new Error(msg), { status: 403, serverMessage: msg }))
+    assert.match(said, /Ask an admin if you need it\./)
+    assert.doesNotMatch(said, /brello auth|revoked or expired|reconnect/)
+  }
+})
+
+test('a 429 carries Retry-After into the message, with no automatic retry', async () => {
+  const { callRoster, describeError } = await import('./lib/client.mjs')
+  const real = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } }) }
+  try {
+    const e = await callRoster('history', { who: 'Sara', from: '2026-11-01', to: '2026-11-30' }, 'brl_test').then(() => null, (x) => x)
+    assert.ok(e)
+    assert.equal(e.status, 429)
+    assert.equal(e.retryAfter, '60')
+    assert.match(describeError(e), /Try again in 60s\./)
+    assert.equal(calls, 1)
+  } finally { globalThis.fetch = real }
 })

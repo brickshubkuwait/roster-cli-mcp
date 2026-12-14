@@ -12,19 +12,21 @@ What each command returns.
 | `available [date]` | Admin keys. Who is in on a day. See [Time off](#time-off). |
 | `holidays` | Public holidays: date, day, name, how far away, and whether a working day is lost. |
 | `insights [client\|department]` | Admin keys. How the work is going, as numbers per person, client or department. See [Insights](#insights). |
+| `history <name> --from YYYY-MM-DD --to YYYY-MM-DD` | Admin keys. One person's cards with every comment and move in a date range. See [History](#history). |
 | `overdue` | Cards past their due date and not done — card, client, assignee, due date. |
 | `workload` | Open + overdue card counts per person, so you can see who's buried. |
 | `active` | Who is tracking time right now, and on which card (live Hubstaff). |
 | `comments` | Recent comments on your team's cards — card, author, comment, date. `--limit` takes up to 200. |
 | `reactions` | Recent emoji reactions on your team's cards — card, who, emoji, date. |
 | `activity` | Card history — who moved a card (stage→stage), commented, split, reassigned, or edited it, and when. `--limit` takes up to 300 events. |
-| `card-activity <id>` | ONE card's comments and its activity trail merged into one feed, newest first: `at`, `type` (`comment`, `comment_logged` or `activity`), `by`, `what`, plus the card it belongs to. `--include comments` or `--include activity` keeps one kind; `--limit` takes up to 400 (default 80). |
+| `card-activity <id>` | ONE card's comments and its activity trail merged into one feed, newest first: `at`, `type` (`comment`, `comment_logged` or `activity`), `by`, `what`, plus the card it belongs to. `--include comments` or `--include activity` keeps one kind; `--limit` takes up to 400 (default 80). The response carries `total`, `offset`, `limit` and `next_offset` (null when done); `--offset N` reads the next page. On an admin key this also opens an archived card, and the card carries `archived: true`. |
 | `search "<text>"` | Cards whose title or client matches the text. |
-| `card <id>` | Full card detail — description, stage, priority, assignee, collaborators, subtasks, split task, linked cards, due. |
+| `user <name>` | Everything for one person: every card, live and archived, with open/done/archived totals. 500 cards a page: `--limit` up to 1000, and `--offset N` while `next_offset` is set. |
+| `card <id>` | Full card detail: description, stage, priority, assignee, collaborators, subtasks, split task, linked cards, due. On an admin key this also opens an archived card, with `archived: true` and `archived_at`. |
 | `scope "<client>" --month YYYY-MM` | One client in one month, one block per contract live in that month: contracted (Salesforce quote), shot (completed shoot days and their outputs), delivered (cards sent to the client or completed) and approved (client approvals in Bricks Studio), by type: sessions, photos, videos, reels, stories, artworks, animations. Special requests come with what was asked for, never an amount. Unknown numbers print `?` (`null` in `--json`) with a note. See [Scope](#scope). |
 | `stages` | The board's workflow stages (lists) with your team's open card count in each. |
 | `departments` | The roster's departments and their headcount. |
-| `cards ["<stage>"]` | Every card in a stage or matching the filters: id, title, client, assignee, stage, department, due, dwell. `--history` adds `history`: each stage the card passed through as `stage`, `entered_at`, `exited_at` (null while it is still there). |
+| `cards ["<stage>"]` | Every card in a stage or matching the filters: id, title, client, assignee, stage, department, due, dwell. `--history` adds `history`: each stage the card passed through as `stage`, `entered_at`, `exited_at` (null while it is still there). `--completed-after` / `--completed-before YYYY-MM-DD` find cards by the Kuwait day they were last marked done, and each row carries `completed`; cards imported from Trello before June 2026 have no finish date. `--archived` adds archived cards (rows carry `archived: true`); it needs `--completed-after` and admin access on your key. |
 | `stage-stats` | Per stage over the board's history: cards entered, median and p90 dwell hours, skip rate. `--department "<name>"` and `--client "<name>"` narrow it to matching cards. |
 | `shoots` | The whole shoot schedule, company-wide, each shoot with a readiness line. Without dates: the last 7 days onward. See [Shoots](#shoots). |
 | `meetings` | Meetings with owner, attendees and minutes status. See [Meetings](#meetings). |
@@ -86,6 +88,29 @@ Claude uses `roster_insights`.
 | `window` | `days`, `from` and `to` for the numbers that look back (default 30 days, up to 90) |
 
 Everything is credited to whoever holds the card now: a card that changed hands counts for its current assignee, client and department. Rows are sorted worst overdue first, 60 at a time (`--limit` up to 300).
+
+## History
+
+`history` needs admin access on your key. Ask an admin if you need it.
+
+```bash
+brello history Sara --from 2026-11-01 --to 2026-11-30
+brello history Sara --from 2026-11-01 --to 2026-11-30 --offset 25
+brello history Sara --from 2026-11-01 --to 2026-11-30 --json
+```
+
+The cards the person holds now, live, done and archived, that had a comment or a move in the range, newest activity first. Each card lists its rows oldest first. `--from` and `--to` are both required, up to 100 days. 25 cards a page: `--limit` up to 100, and `--offset N` while `next_offset` is set. Claude uses `roster_history`.
+
+| Field | Meaning |
+|---|---|
+| `person` | `name`, `department`, `role` |
+| `range` | `from` and `to`, Kuwait days |
+| `totals` | `cards_held` (every card the person holds), `cards_with_history` (those with a row in the range), `rows` |
+| `data[].status` | `live`, `done` or `archived` |
+| `data[].completed_in_range` | When the card was marked done inside the range, else null |
+| `data[].rows` | `at`, `type` (`comment`, `comment_logged` or `activity`), `by`, `what`, oldest first. A card with more than 300 rows also carries `rows_shown` and `more`; `brello card-activity <card>` reads the rest |
+
+Everything is credited to whoever holds the card now.
 
 ## Time off
 

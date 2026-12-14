@@ -79,6 +79,7 @@ function paint(col, val) {
   if (col === 'back') return c.green(s)
   if (col === 'open_threads' || col === 'overdue') return (+s > 0) ? c.amber(s) : c.dim(s)
   if (col === 'done') return s === 'true' ? c.green('✓') : s === 'false' ? c.dim('·') : s
+  if (col === 'archived') return s === 'true' ? c.grey('archived') : s
   if (col === 'missing') return s === 'ready' ? c.green('✓ ready') : c.amber(s)
   return s
 }
@@ -144,15 +145,16 @@ const COMMANDS = {
   available:   { q: 'availability', arg: '[YYYY-MM-DD] [--tomorrow|--week|--next-week] [--from YYYY-MM-DD --to YYYY-MM-DD]' },
   holidays:    { q: 'holidays', arg: '[--from YYYY-MM-DD --to YYYY-MM-DD]' },
   insights:    { q: 'insights', arg: '[person|client|department] [--days N] [--board] [--department "<name>"]' },
+  history:     { q: 'history', arg: '<name> --from YYYY-MM-DD --to YYYY-MM-DD [--limit n] [--offset n] [--json]' },
   overdue:     { q: 'overdue' },
   workload:    { q: 'workload' },
   active:      { q: 'active' },
   comments:    { q: 'comments' },
   reactions:   { q: 'reactions' },
   activity:    { q: 'activity' },
-  'card-activity': { q: 'card_activity', arg: '<card> [--include comments|activity] [--limit n]' },
+  'card-activity': { q: 'card_activity', arg: '<card> [--include comments|activity] [--limit n] [--offset n]' },
   search:      { q: 'search', arg: '"<text>"' },
-  user:        { q: 'user', arg: '<name>' },
+  user:        { q: 'user', arg: '<name> [--limit n] [--offset n]' },
   card:        { q: 'card', arg: '<id>' },
   client:      { q: 'client', arg: '"<name>"' },
   scope:       { q: 'scope', arg: '"<client>" --month YYYY-MM [--json]' },
@@ -553,23 +555,24 @@ const DETAIL = {
   available:   { sum: 'Who is in on a day: available, away, on a shoot.', extra: 'With no argument: your team, today. Add a date (brello available 2026-12-14) or a window: --tomorrow, --week, --next-week, or --from YYYY-MM-DD --to YYYY-MM-DD (up to 31 days). --department "<name>" picks a department, --company covers everyone. AVAILABLE means expected at work and not on a shoot that day.  e.g.  brello available --tomorrow --department "Photography"' },
   holidays:    { sum: 'Public holidays on the company calendar.', extra: 'With no flags: the next 12 months. --from YYYY-MM-DD --to YYYY-MM-DD sets a range. Dates marked tentative follow the moon sighting and can move by a day.' },
   insights:    { sum: 'How the work is going, per person, client or department.', extra: 'With no argument: one row per person on your team, over the last 30 days. Add client or department for a row per client or per department:  brello insights client. --days N looks back 1 to 90 days, --board covers the whole board, --limit N shows more rows. Everything is credited to whoever holds the card now. Needs admin access on your key.' + DEPT_HELP },
+  history:     { sum: 'One person\u2019s cards, with every comment and move in a date range.', extra: 'Argument: a name (full or partial), then --from YYYY-MM-DD --to YYYY-MM-DD, both required, up to 100 days. Covers the cards the person holds now, live, done and archived, newest activity first. Each card shows its client, status, the day it was finished in the range, and its comments and moves, oldest first. 25 cards a page: --limit up to 100, and --offset N for the next page. A card with more than 300 rows in the range says so; brello card-activity <card> reads the rest. --json prints the raw response. Use it for a person\u2019s review instead of reading each card on its own. Needs admin access on your key. Ask an admin if you need it.  e.g.  brello history Sara --from 2026-11-01 --to 2026-11-30' },
   overdue:     { sum: 'Cards that are past their due date and not yet done.', extra: 'No argument. Sorted oldest-first; the LATE column shows how many days each one has slipped.' + DEPT_HELP },
   workload:    { sum: 'How loaded each person is — open, overdue and done counts.', extra: 'No argument. Sorted by who has the most open cards; NEXT DUE is their soonest upcoming deadline.' + DEPT_HELP },
   active:      { sum: 'Who is tracking time right this second (live Hubstaff timers).', extra: 'No argument. FOR is how long the timer has been running; SINCE is when it started.' },
   comments:    { sum: 'The latest comments left on your team’s cards.', extra: 'No argument. Newest first. Mentions of hidden people are redacted to [hidden]. --limit takes up to 200.' + DEPT_HELP },
   reactions:   { sum: 'Recent emoji reactions on your team’s cards.', extra: 'No argument. Newest first; only reactions left by your own team are shown.' },
   activity:    { sum: 'A feed of everything that happened on your team’s cards.', extra: 'No argument. Moves between stages, comments, reassignments, splits and edits — newest first. --limit takes up to 300.' + DEPT_HELP },
-  'card-activity': { sum: 'One card’s comments and activity trail in one feed.', extra: 'Argument: a card id (the first 8 characters are enough). Newest first, comments and the trail together. --include comments or --include activity keeps one kind; --limit takes up to 400 (default 80). Mentions of hidden people are redacted to [hidden].  e.g.  brello card-activity 1c11685c --include comments' },
+  'card-activity': { sum: 'One card’s comments and activity trail in one feed.', extra: 'Argument: a card id (the first 8 characters are enough). Newest first, comments and the trail together. --include comments or --include activity keeps one kind; --limit takes up to 400 (default 80), and --offset N reads the next page (the response says which offset is next). On an admin key this also opens an archived card. Mentions of hidden people are redacted to [hidden].  e.g.  brello card-activity 1c11685c --include comments   ·   brello card-activity 1c11685c --offset 80' },
   search:      { sum: 'Find cards by title or client name.', extra: 'Argument: the text to look for (quote it if it has spaces).' + DEPT_HELP + '  e.g.  brello search "reel"' },
-  user:        { sum: 'A full dossier for one person — every card they own.', extra: 'Argument: a name (full or partial).  Shows live AND archived cards, their totals, and what they are tracking now.  e.g.  brello user Samer' },
-  card:        { sum: 'Everything about a single card.', extra: 'Argument: a card id (the first 8 characters are enough). Shows workflow, tracked effort, Studio submissions, review context, Slack thread, deliverable sizes and approved EN/AR copy. Self-service keys omit share/open URLs, invoices and delivery recipients. e.g. brello card 1c11685c' },
+  user:        { sum: 'A full dossier for one person, every card they own.', extra: 'Argument: a name (full or partial). Shows live AND archived cards, their totals, and what they are tracking now. 500 cards a page: --limit up to 1000, and --offset N for the next page (the response says which offset is next).  e.g.  brello user Samer   ·   brello user Samer --offset 500' },
+  card:        { sum: 'Everything about a single card.', extra: 'Argument: a card id (the first 8 characters are enough). Shows workflow, tracked effort, Studio submissions, review context, Slack thread, deliverable sizes and approved EN/AR copy. Self-service keys omit share/open URLs, invoices and delivery recipients. On an admin key this also opens an archived card, marked archived with the day it was archived. e.g. brello card 1c11685c' },
   stages:      { sum: 'The board’s workflow stages and how full each one is.', extra: 'No argument. CARDS = your team’s open cards in that stage; OVERDUE = how many of those are late.' + DEPT_HELP },
   departments: { sum: 'The roster’s departments and their headcount.', extra: 'No argument. ACTIVE NOW = how many people in each department are tracking time.' },
   shoots:      { sum: 'The shoot schedule, recent and upcoming (company-wide).', extra: 'With no flags: the last 7 days onward. --from YYYY-MM-DD --to YYYY-MM-DD (both together) sets a range. Filters: --client "<name>" (partial), --type "<shoot type>", --status <Confirmed|Pending|Canceled...>. --include-removed adds removed shoots with when and why. --json returns every field: id, code, client_id, account, contract_month, extended, session (2 of 4), scope, outputs (what the session is for, with quantities), models and models_arranged, prep (props, casting, wardrobe, setup, permit), drone_pilot, production_assistant, end_time, reel times, completed, feedback_session, jida_project_id, created_at, updated_at, removed_at, removed_reason. Money and HR fields are never returned. Each shoot also carries a readiness line (what is still missing).  e.g.  brello shoots --from 2026-10-01 --to 2026-10-31 --client Foodhall' },
   meetings:    { sum: 'Meetings with owner, attendees and minutes status.', extra: 'With no flags: 7 days back to 60 days ahead. --from YYYY-MM-DD --to YYYY-MM-DD (or --since and --until), --client "<name>", --owner "<name>", --limit up to 500. Shows meetings your team organises or attends; --board shows the whole board. MINUTES is none, draft or submitted; brello meeting <id> reads the minutes themselves. The notes link opens the calendar event, where Gemini notes attach; the Roster does not store Gemini notes.  e.g.  brello meetings --from 2026-10-01 --to 2026-10-31 --owner Melani' },
   meeting:     { sum: 'One meeting with the minutes as they were written.', extra: 'Argument: a meeting id (the first 8 characters are enough; brello meetings lists them). Shows the agenda, the minutes in full, and the action items with their owner, due date and the card each one became. People you cannot see are taken out of the notes the same way they are on brello comments.  e.g.  brello meeting 844acd8c' },
   clients:     { sum: 'The client directory: logo, Instagram handle and open cards.', extra: 'Optional argument: part of a client name. Active clients only unless you add --all. OPEN CARDS counts cards in your team (--board for the whole board). --json adds the logo URL, industry, account people and ids.  e.g.  brello clients food --json' },
-  cards:       { sum: 'Every card in a stage, or matching your filters.', extra: 'Optional argument: a stage name. --board for the whole board, --unassigned for cards with no assignee, --client "<name>" to narrow by client, --history to add each card’s stage history (stage, entered and exited), --created-after / --created-before YYYY-MM-DD for cards made in a date range (Kuwait days). Returns 200 cards a page by default: --limit up to 1000, and --offset N for the next page (the response says which offset is next).  e.g.  brello cards "Ready for Sprint" --board --history   ·   brello cards --board --created-after 2026-10-01 --limit 1000' },
+  cards:       { sum: 'Every card in a stage, or matching your filters.', extra: 'Optional argument: a stage name. --board for the whole board, --unassigned for cards with no assignee, --client "<name>" to narrow by client, --history to add each card’s stage history (stage, entered and exited), --created-after / --created-before YYYY-MM-DD for cards made in a date range (Kuwait days), --completed-after / --completed-before YYYY-MM-DD for cards finished in a date range (the Kuwait day the card was last marked done; each row then carries COMPLETED). Cards imported from Trello before June 2026 have no finish date. --archived adds archived cards and needs --completed-after; it works on admin keys only. Ask an admin if you need it. Returns 200 cards a page by default: --limit up to 1000, and --offset N for the next page (the response says which offset is next).  e.g.  brello cards "Ready for Sprint" --board --history   ·   brello cards --board --completed-after 2026-11-01 --completed-before 2026-11-30 --archived' },
   'stage-stats': { sum: 'How each stage is used over the board’s history.', extra: 'No argument needed. --department "<name>" and --client "<name>" narrow it to matching cards; a family such as Design covers its departments.  e.g.  brello stage-stats --department "Video Edit"' },
   readiness:   { sum: 'Upcoming shoots and what is still missing before the day.', extra: 'Optional: --days N (default 7, up to 31). Lists every shoot in the next N days with what is not settled yet: plan, budget, models, props and call time. A 9:00 AM start counts as missing until someone confirms it. Add --json for the full detail, including each item\'s status and the plan and approval links.  e.g.  brello readiness --days 5' },
   studio:      { sum: 'Bricks Studio with the same key: submissions, comments, versions, plans and clients.', extra: [
@@ -630,7 +633,8 @@ const LEGENDS = {
   meetings:    'START = Kuwait time · OWNER = organiser · MINUTES = none / draft / submitted',
   meeting:     'DUE = when the action item is due · OWNER = who holds it · CARD = the Brello card it became',
   clients:     'HANDLE = Instagram handle · OPEN CARDS = in your card scope · LOGO = has a logo',
-  cards:       'STAGE = board list · HISTORY = stages it passed through, oldest first',
+  cards:       'STAGE = board list · HISTORY = stages it passed through, oldest first · COMPLETED = the day it was last marked done · ARCHIVED = an archived card',
+  history:     'AT = when (Kuwait time) · TYPE = comment or activity · BY = who · WHAT = the comment or the change',
   readiness:   'IN = days until the shoot · MISSING = plan, budget, models, props or call time not settled yet',
   studio:      'VERSION = latest Studio version · COMMENTS = review comments · CLIENT VIEWED = qualifying client share open',
   client:      'STAGE = board list · ASSIGNEE = owner · DUE = due date',
@@ -663,6 +667,7 @@ const EMPTY_HINTS = {
   leaves:   'nobody is away in that window',
   holidays: 'no public holidays in that range',
   insights: 'no cards in that scope',
+  history:  'no comments or moves on this person\u2019s cards in that range',
   meetings: 'no meetings in that range',
   meeting:  'no action items were written for this meeting',
   clients:  'no clients matched that name',
@@ -692,7 +697,7 @@ function helpFor(name) {
 
 
 // Short forms for the command list; brello help <command> has the full flags.
-const HELP_ARG = { out: '[name] [flags]', available: '[YYYY-MM-DD] [flags]', holidays: '', insights: '[client|department] [flags]' }
+const HELP_ARG = { out: '[name] [flags]', available: '[YYYY-MM-DD] [flags]', holidays: '', insights: '[client|department] [flags]', history: '<name> --from --to [flags]', 'card-activity': '<card> [flags]', user: '<name> [flags]' }
 const HELP_DESC = { back: 'When one person is back at work' }
 function help() {
   const tty = process.stdout.isTTY
@@ -709,7 +714,7 @@ function help() {
     ] },
     { title: 'Your team',        cmds: ['stats', 'team', 'now', 'workload', 'overdue', 'active', 'departments'] },
     { title: 'Who is in · admin keys (holidays: every key)', cmds: ['out', 'back', 'available', 'holidays'] },
-    { title: 'Insights · admin keys', cmds: ['insights'] },
+    { title: 'Insights · admin keys', cmds: ['insights', 'history'] },
     { title: 'Cards & people',   cmds: ['search', 'user', 'client', 'clients', 'scope', 'card', 'due', 'done', 'blocked', 'recent', 'activity', 'card-activity', 'comments', 'reactions'] },
     { title: 'Board & production', cmds: ['stages', 'cards', 'stage-stats', 'shoots', 'meetings', 'meeting', 'readiness', 'studio'] },
     { title: 'Act on cards', rows: [
@@ -809,8 +814,10 @@ const VALUE_FLAGS = {
   shoots: ['from', 'to', 'client', 'type', 'status'],
   meetings: ['from', 'to', 'since', 'until', 'client', 'owner', 'limit'],
   'stage-stats': ['department', 'dept', 'client'],
-  cards: ['client', 'offset', 'limit', 'created-after', 'created-before'],
-  'card-activity': ['include', 'limit'],
+  cards: ['client', 'offset', 'limit', 'created-after', 'created-before', 'completed-after', 'completed-before'],
+  'card-activity': ['include', 'limit', 'offset'],
+  user: ['limit', 'offset'],
+  history: ['from', 'to', 'limit', 'offset'],
   out: ['from', 'to', 'department', 'dept'],
   back: ['from', 'to'],
   leaves: ['from', 'to', 'department', 'dept'],
@@ -872,6 +879,17 @@ if (!def) { console.error(`I don't know "${cmd}".`); help(); process.exit(1) }
 
 const params = {}
 if (flags.has('--board')) params.scope = 'board'
+// --offset / --limit as whole numbers, refused here before anything is sent.
+function wholeFlag(k, { min = 0, max = Infinity, eg }) {
+  if (opts[k] === undefined) return
+  const n = String(opts[k]).trim() === '' ? NaN : Number(opts[k])
+  if (!Number.isInteger(n) || n < min || n > max) {
+    console.error(`--${k} takes a whole number${max < Infinity ? ` from ${min} to ${max}` : ''}, e.g.   ${eg}`)
+    process.exit(1)
+  }
+  params[k] = n
+}
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim())
 // --department "<name>" (or --dept): a department or a whole family. The gateway
 // resolves the name and answers with the list of names it knows if it cannot.
 if (DEPT_READS.has(cmd)) {
@@ -894,16 +912,21 @@ if (def.q === 'card_activity') {
     if (!/^(comments?|activity)$/.test(v)) { console.error('--include takes comments or activity. Leave it off for both, e.g.   brello card-activity 1c11685c --include comments'); process.exit(1) }
     params.include = v
   }
+  wholeFlag('offset', { eg: `brello card-activity ${params.id} --offset 80` })
 }
 if (def.q === 'cards') {
   if (args.length) params.stage = args.join(' ').trim()
   if (flags.has('--unassigned')) params.assignee = 'none'
   if (flags.has('--history')) params.history = true
   if (opts.client) params.client = opts.client
-  for (const [flag, key] of [['created-after', 'created_after'], ['created-before', 'created_before']]) {
+  for (const [flag, key] of [['created-after', 'created_after'], ['created-before', 'created_before'], ['completed-after', 'completed_after'], ['completed-before', 'completed_before']]) {
     if (opts[flag] === undefined) continue
     if (!/^\d{4}-\d{2}-\d{2}$/.test(opts[flag].trim())) { console.error(`--${flag} takes a date, e.g.   brello cards --board --${flag} 2026-10-01`); process.exit(1) }
     params[key] = opts[flag].trim()
+  }
+  if (flags.has('--archived')) {
+    if (!params.completed_after) { console.error('--archived needs --completed-after, e.g.   brello cards --board --completed-after 2026-11-01 --archived'); process.exit(1) }
+    params.archived = true
   }
   for (const k of ['offset', 'limit']) {
     if (opts[k] === undefined) continue
@@ -973,6 +996,21 @@ if (def.q === 'card') {
 if (def.q === 'user') {
   params.who = args.join(' ').trim()
   if (!params.who) { console.error('Add a name, e.g.   brello user Samer'); process.exit(1) }
+  wholeFlag('limit', { min: 1, max: 1000, eg: 'brello user Samer --limit 1000' })
+  wholeFlag('offset', { eg: 'brello user Samer --offset 500' })
+}
+// history: one person's cards with every comment and move in a date range.
+if (def.q === 'history') {
+  params.who = args.join(' ').trim()
+  if (!params.who) { console.error('Add a name, e.g.   brello history Sara --from 2026-11-01 --to 2026-11-30'); process.exit(1) }
+  for (const k of ['from', 'to']) {
+    if (opts[k] === undefined || !String(opts[k]).trim()) { console.error(`Give both dates, e.g.   brello history ${params.who} --from 2026-11-01 --to 2026-11-30`); process.exit(1) }
+    if (!isDay(opts[k])) { console.error(`--${k} takes a date, e.g.   brello history ${params.who} --from 2026-11-01 --to 2026-11-30`); process.exit(1) }
+    params[k] = opts[k].trim()
+  }
+  if (params.from > params.to) { console.error(`--from comes before --to, e.g.   brello history ${params.who} --from 2026-11-01 --to 2026-11-30`); process.exit(1) }
+  wholeFlag('limit', { min: 1, max: 100, eg: `brello history ${params.who} --from ${params.from} --to ${params.to} --limit 100` })
+  wholeFlag('offset', { eg: `brello history ${params.who} --from ${params.from} --to ${params.to} --offset 25` })
 }
 if (def.q === 'studio') {
   const f = args.join(' ').trim()
@@ -1096,9 +1134,49 @@ function renderTimeOffExtras(r) {
   if (r.holidays?.length) console.log('\n  ' + c.dim('public holidays:  ') + r.holidays.map(h => `${h.name} (${String(h.day).replace(/ \d{4}$/, '')})`).join(', '))
 }
 
+// The next page of a paged read, as the command to run. Dim, under the table.
+function nextPageLine(r, again) {
+  if (r.next_offset == null) return
+  const shown = Array.isArray(r.data) ? r.data.length : 0
+  const of = typeof r.total === 'number' ? ` of ${r.total}` : ''
+  const from = typeof r.offset === 'number' ? r.offset : 0
+  console.log('  ' + c.dim(`${from + 1} to ${from + shown}${of}  ·  next page:  ${again} --offset ${r.next_offset}`))
+}
+const quoteArg = (v) => (/\s/.test(v) ? `"${v}"` : v)
+
+// history: a totals line, then per card a header and its rows, oldest first.
+function renderHistory(r) {
+  const p = r.person
+  if (!p) {
+    console.log(`\n${c.cyan('❯')} ${c.bold('history')}${c.dim(' · no match')}`)
+    if (r.note) console.log('\n  ' + c.dim('▸ ') + c.amber(r.note))
+    return
+  }
+  const t = r.totals || {}
+  const sub = [p.role ? String(p.role).replace(/_/g, ' ') : '', p.department].filter(Boolean).join(' · ')
+  console.log(`\n${c.cyan('❯')} ${c.bold(p.name)}${sub ? '  ' + c.dim(sub) : ''}${c.dim(`  history · ${r.range?.from} to ${r.range?.to}`)}`)
+  console.log(`  ${c.cyan((t.cards_with_history ?? 0) + ' cards with activity')}${c.dim(` of ${t.cards_held ?? 0} held · ${t.rows ?? 0} rows`)}`)
+  if (!(r.data || []).length) { console.log('\n' + emptyLine('history')) }
+  for (const k of r.data || []) {
+    const bits = [k.client, paint('status', k.status), k.stage, k.completed_in_range ? 'completed ' + k.completed_in_range : ''].filter(Boolean)
+    console.log(`\n  ${c.bold(k.card || k.id)}${c.dim('  ' + k.id)}${bits.length ? c.dim('  ·  ') + bits.join(c.dim(' · ')) : ''}`)
+    table((k.rows || []).map(x => ({ at: x.at, type: x.type, by: x.by, what: x.what })), 'history')
+    if (k.more) console.log('  ' + c.dim('▸ ' + k.more))
+  }
+  if ((r.data || []).length) console.log('  ' + c.dim('legend:  ' + LEGENDS.history))
+  nextPageLine({ ...r, total: t.cards_with_history }, `brello history ${quoteArg(params.who)} --from ${params.from} --to ${params.to}${params.limit ? ' --limit ' + params.limit : ''}`)
+  if (r.note) console.log('\n  ' + c.dim('▸ ' + r.note))
+}
+
 try {
   const r = await withSpinner(`querying · ${cmd}`, () => callRoster(def.q, params))
   if (JSON_OUT) { emit(r); process.exit(0) }
+  if (def.q === 'history') {
+    renderHistory(r)
+    console.log(c.dim(`\n  ↳ brello help history  ·  ranges, pages and --json\n`))
+    printNotice('\n\n')
+    process.exit(0)
+  }
   if (def.q === 'time_off' || def.q === 'availability' || def.q === 'holidays') {
     const what = def.q === 'availability' ? `${r.count} day${r.count === 1 ? '' : 's'}` : def.q === 'holidays' ? `${r.count} holiday${r.count === 1 ? '' : 's'}` : r.found === false ? 'not found' : `${r.count} time off`
     console.log(`\n${c.cyan('❯')} ${c.bold(cmd)}${c.dim(' · ' + what)}`)
@@ -1127,9 +1205,10 @@ try {
     // card-activity: name the card the feed belongs to before the rows.
     const k = r.card
     const sub = [k.client, k.stage, k.assignee].filter(Boolean).join(' · ')
-    console.log(`\n${c.cyan('❯')} ${c.bold(k.title || k.id)}${c.dim('  ' + k.id)}`)
+    console.log(`\n${c.cyan('❯')} ${c.bold(k.title || k.id)}${c.dim('  ' + k.id)}${k.archived ? '  ' + c.grey('archived') : ''}`)
     if (sub) console.log('  ' + c.dim(sub))
-    console.log(c.dim(`  ${r.count} entr${r.count === 1 ? 'y' : 'ies'} · newest first`) + '\n')
+    const of = typeof r.total === 'number' && r.total !== r.count ? ` of ${r.total}` : ''
+    console.log(c.dim(`  ${r.count}${of} entr${(r.total ?? r.count) === 1 ? 'y' : 'ies'} · newest first`) + '\n')
   } else if (def.q === 'insights') {
     const t = r.totals || {}
     console.log(`\n${c.cyan('❯')} ${c.bold(cmd)}${c.dim(` · by ${r.by} · last ${r.window?.days} days · ${r.scope}`)}`)
@@ -1147,6 +1226,8 @@ try {
     console.log(`\n${c.cyan('❯')} ${c.bold(cmd)}${c.dim(` · ${r.count} result${r.count === 1 ? '' : 's'}`)}`)
     console.log('  ' + c.dim('─'.repeat(vlen(head))) + '\n')
   }
+  // card: an archived card (admin keys) says so before its fields.
+  if (def.q === 'card' && r.data?.archived) console.log('  ' + c.grey('archived') + (r.data.archived_at ? c.dim('  since ' + r.data.archived_at) : '') + '\n')
   if (def.q === 'meeting') {
     renderMeeting(r)
   } else if (Array.isArray(r.data)) {
@@ -1156,6 +1237,8 @@ try {
       console.log('  ' + c.dim('legend:  ') + c.dim(leg))
     }
   } else printObject(r.data)
+  if (def.q === 'card_activity') nextPageLine(r, `brello card-activity ${params.id}${params.limit ? ' --limit ' + params.limit : ''}${params.include ? ' --include ' + params.include : ''}`)
+  if (def.q === 'user') nextPageLine({ ...r, total: r.totals?.cards }, `brello user ${quoteArg(params.who)}${params.limit ? ' --limit ' + params.limit : ''}`)
   if (r.note) console.log('\n  ' + c.dim('▸ ') + c.amber(r.note))
   console.log(c.dim(`\n  ↳ brello help  ·  for everything you can ask\n`))
   printNotice('\n\n')
